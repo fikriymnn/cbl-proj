@@ -9,9 +9,23 @@ import convertDateToTime from '../../../../../utils/converDateToTime';
 import convertDateTime from '../../../../../utils/converDateTime';
 import calculateElapsedTime from '../../../../../utils/calculateElapsedTime';
 import formatElapsedTime from '../../../../../utils/formatElapsedTime';
+import {
+  ApprovalBadge,
+  FinalApprovalActions,
+  HistoryTimeline,
+  RevisiReason,
+  apiMsg,
+  canApproveFinal,
+  isRevisi,
+  useMe,
+} from './finalInspectionApproval';
 
 function ChecksheetFinalInspection() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const me = useMe();
+  // Isi form revisi dari data sebelumnya hanya sekali per tiket
+  const initializedFor = React.useRef<any>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [FinalInspection, setFinalInspection] = useState<any>();
@@ -35,8 +49,33 @@ function ChecksheetFinalInspection() {
         withCredentials: true,
       });
 
-      setFinalInspection(res.data.data);
-      console.log(res.data);
+      const data = res.data.data;
+      setFinalInspection(data);
+      // Tiket revisi: form dibuka terisi data sebelumnya
+      if (data && initializedFor.current !== data.id) {
+        initializedFor.current = data.id;
+        if (isRevisi(data)) {
+          setQtyPacking(data.qty_packing ?? undefined);
+          setJumlahPacking(data.jumlah_packing ?? undefined);
+          setnoPallet(data.no_pallet ?? undefined);
+          setnoPacking(data.no_packing ?? undefined);
+          setnoBarcode(data.no_barcode ?? undefined);
+          setQtyKirimFg(data.quantity_kirim_fg ?? undefined);
+          setCatatan(data.catatan ?? undefined);
+          if (
+            data.status === 'bisa kirim' ||
+            data.status === 'tidak bisa di kirim'
+          ) {
+            setStatus(data.status);
+          }
+          setQtyReject(
+            (data.inspeksi_final_point ?? []).reduce(
+              (acc: number, item: any) => acc + (parseInt(item.qty) || 0),
+              0,
+            ),
+          );
+        }
+      }
     } catch (error: any) {
       console.log(error);
     }
@@ -110,9 +149,12 @@ function ChecksheetFinalInspection() {
         );
         getFinalInspection();
       }
+      alert(
+        'Checksheet berhasil disubmit dan sekarang menunggu approval atasan. Barang belum masuk ke Finish Good.',
+      );
     } catch (error: any) {
       console.log(error);
-      alert(error.response.data.message);
+      alert(apiMsg(error, 'Gagal submit checksheet'));
     }
   }
   const [qtyReject, setQtyReject] = useState(0);
@@ -160,6 +202,14 @@ function ChecksheetFinalInspection() {
       console.log(error);
     }
   }
+
+  // Hanya tiket di tab incoming (baru / revisi) yang bisa diedit.
+  // Tiket approval & history read-only (backend menolak dengan 400).
+  const isEditable = FinalInspection?.bagian_tiket == 'incoming';
+  const isReadOnlyTicket =
+    FinalInspection?.bagian_tiket == 'approval' ||
+    FinalInspection?.bagian_tiket == 'history';
+  const revisi = isRevisi(FinalInspection);
 
   const tanggal = convertTimeStampToDateOnly(FinalInspection?.createdAt);
   const jam = convertDateToTime(FinalInspection?.createdAt);
@@ -763,9 +813,10 @@ function ChecksheetFinalInspection() {
                 </label>
                 <label className="text-neutral-500 text-sm font-semibold line-clamp-1">
                   :{' '}
-                  {FinalInspection?.status == 'incoming' ? (
+                  {isEditable ? (
                     <input
                       required
+                      defaultValue={FinalInspection?.qty_packing ?? undefined}
                       onChange={(e) => {
                         setQtyPacking(e.target.value);
                         const qtyPacking = parseInt(e.target.value);
@@ -868,28 +919,35 @@ function ChecksheetFinalInspection() {
                         </div>
                       </>
                     )}
-                  {FinalInspection?.waktu_mulai != null &&
-                    FinalInspection?.waktu_selesai == null && (
+                  {isEditable && FinalInspection?.waktu_mulai != null && (
                       <>
                         <div>
                           <p className="md:text-[14px] text-[9px] font-semibold">
                             Waktu Mulai : {waktuMulaiincoming}
                           </p>
-                          <p className="md:text-[14px] text-[9px] font-semibold">
-                            Waktu Selesai : {waktuSelesaiincoming}
-                          </p>
-                          <p className="md:text-[14px] text-[9px] font-semibold">
-                            Time : -
-                          </p>
+                          {!revisi && (
+                            <>
+                              <p className="md:text-[14px] text-[9px] font-semibold">
+                                Waktu Selesai : {waktuSelesaiincoming}
+                              </p>
+                              <p className="md:text-[14px] text-[9px] font-semibold">
+                                Time : -
+                              </p>
+                            </>
+                          )}
                           <>
-                            <p className="font-bold text-[#00B81D]">
-                              Task Sudah Dimulai
+                            <p
+                              className={`font-bold ${
+                                revisi ? 'text-red-600' : 'text-[#00B81D]'
+                              }`}
+                            >
+                              {revisi ? 'Revisi Checksheet' : 'Task Sudah Dimulai'}
                             </p>
                           </>
                         </div>
                       </>
                     )}
-                  {FinalInspection?.bagian_tiket == 'history' && (
+                  {isReadOnlyTicket && (
                     <>
                       <div className="gap-1 flex flex-col">
                         <p className="md:text-[14px] text-[9px] font-semibold">
@@ -920,6 +978,24 @@ function ChecksheetFinalInspection() {
                 </div>
               </div>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 border-b-8 border-[#D8EAFF]">
+              <div className="flex items-center gap-2 text-sm font-semibold text-neutral-500">
+                Status Approval : <ApprovalBadge data={FinalInspection} />
+                {FinalInspection?.status_fg ? (
+                  <span className="text-xs text-neutral-400">
+                    · Status FG: {FinalInspection.status_fg}
+                  </span>
+                ) : null}
+              </div>
+              {canApproveFinal(me) && (
+                <FinalApprovalActions
+                  data={FinalInspection}
+                  size="md"
+                  onDone={() => navigate(-1)}
+                />
+              )}
+            </div>
+            <RevisiReason data={FinalInspection} />
             {/* =============================================Checksheet Not Start==========================================================*/}
 
             {FinalInspection?.bagian_tiket == 'incoming' &&
@@ -936,8 +1012,7 @@ function ChecksheetFinalInspection() {
           </div>
           <>
             {/* =============================chekcsheet========================= */}
-            {FinalInspection?.waktu_mulai != null &&
-              FinalInspection?.waktu_selesai == null && (
+            {isEditable && FinalInspection?.waktu_mulai != null && (
                 <>
                   <div className="grid w-full grid-cols-2 gap-2">
                     <div className="bg-white ">
@@ -954,7 +1029,7 @@ function ChecksheetFinalInspection() {
                           </p>
                           <p className="font-semibold text-sm mt-5 ">
                             JUMLAH PACKING yang diambil :
-                            {FinalInspection?.status == 'incoming' ? (
+                            {isEditable ? (
                               <input
                                 type="text"
                                 disabled
@@ -989,10 +1064,11 @@ function ChecksheetFinalInspection() {
                             No Packing yang diperiksa :
                           </p>
 
-                          {FinalInspection?.status == 'incoming' ? (
+                          {isEditable ? (
                             <input
                               required
                               type="text"
+                              defaultValue={FinalInspection?.no_packing ?? undefined}
                               onChange={(e) => {
                                 setnoPacking(e.target.value);
                               }}
@@ -1055,7 +1131,7 @@ function ChecksheetFinalInspection() {
                               </div>
                             </div>
                             <div className="flex justify-center w-full mb-2">
-                              {FinalInspection?.status == 'incoming' ? (
+                              {isEditable ? (
                                 <input
                                   type="text"
                                   name="reject"
@@ -1123,7 +1199,7 @@ function ChecksheetFinalInspection() {
                           </div>
                           <div className="col-span-2 flex flex-col items-center">
                             <div>
-                              {FinalInspection?.status == 'incoming' ? (
+                              {isEditable ? (
                                 <>
                                   <div>
                                     <input
@@ -1131,6 +1207,7 @@ function ChecksheetFinalInspection() {
                                       type="radio"
                                       id="sesuai"
                                       value="sesuai"
+                                      defaultChecked={dataPoint.hasil === 'sesuai'}
                                       name={`hasil` + indexPoint}
                                       onChange={(e) => {
                                         handleChangePointHasil(e, indexPoint);
@@ -1144,6 +1221,9 @@ function ChecksheetFinalInspection() {
                                       type="radio"
                                       id="tidak sesuai"
                                       value="tidak sesuai"
+                                      defaultChecked={
+                                        dataPoint.hasil === 'tidak sesuai'
+                                      }
                                       name={`hasil` + indexPoint}
                                       onChange={(e) => {
                                         handleChangePointHasil(e, indexPoint);
@@ -1166,11 +1246,12 @@ function ChecksheetFinalInspection() {
                             </div>
                           </div>
                           <div className="col-span-2 flex items-center">
-                            {FinalInspection?.status == 'incoming' ? (
+                            {isEditable ? (
                               <input
                                 required
                                 type="number"
                                 name="qty"
+                                defaultValue={dataPoint.qty ?? undefined}
                                 onChange={(e) => {
                                   handleChangePoint(e, indexPoint);
                                 }}
@@ -1196,7 +1277,7 @@ function ChecksheetFinalInspection() {
                 </>
               )}
           </>
-          {FinalInspection?.bagian_tiket == 'history' && (
+          {isReadOnlyTicket && (
             <>
               <div className="grid w-full grid-cols-2 gap-2">
                 <div className="bg-white ">
@@ -1379,12 +1460,13 @@ function ChecksheetFinalInspection() {
             <div className="col-span-6">
               <div className="w-[40%]">
                 <p className="">Nomor Barcode :</p>
-                {FinalInspection?.status == 'incoming' ? (
+                {isEditable ? (
                   <input
                     type="text"
                     required
                     name=""
                     id=""
+                    defaultValue={FinalInspection?.no_barcode ?? undefined}
                     onChange={(e) => {
                       setnoBarcode(e.target.value);
                     }}
@@ -1407,12 +1489,13 @@ function ChecksheetFinalInspection() {
 
               <div className="w-[40%]">
                 <p className="">QTY Kirim FG :</p>
-                {FinalInspection?.status == 'incoming' ? (
+                {isEditable ? (
                   <input
                     type="text"
                     required
                     name=""
                     id=""
+                    defaultValue={FinalInspection?.quantity_kirim_fg ?? undefined}
                     onChange={(e) => {
                       const qtyKirimFgChange = parseInt(e.target.value);
                       setQtyKirimFg(qtyKirimFgChange);
@@ -1435,11 +1518,12 @@ function ChecksheetFinalInspection() {
                 )}
               </div>
               <p className="">Catatan *:</p>
-              {FinalInspection?.status == 'incoming' ? (
+              {isEditable ? (
                 <textarea
                   required
                   name=""
                   id=""
+                  defaultValue={FinalInspection?.catatan ?? undefined}
                   onChange={(e) => {
                     setCatatan(e.target.value);
                   }}
@@ -1460,7 +1544,7 @@ function ChecksheetFinalInspection() {
                 ></textarea>
               )}
             </div>
-            {FinalInspection?.status == 'incoming' ? (
+            {isEditable ? (
               <div className="col-span-3 flex flex-col justify-end">
                 <div>
                   <input
@@ -1468,6 +1552,7 @@ function ChecksheetFinalInspection() {
                     type="radio"
                     id="bisa kirim"
                     value="bisa kirim"
+                    defaultChecked={revisi && FinalInspection?.status === 'bisa kirim'}
                     name="status"
                     onChange={(e) => {
                       setStatus(e.target.value);
@@ -1481,6 +1566,9 @@ function ChecksheetFinalInspection() {
                     type="radio"
                     id="tidak bisa di kirim"
                     value="tidak bisa di kirim"
+                    defaultChecked={
+                      revisi && FinalInspection?.status === 'tidak bisa di kirim'
+                    }
                     name="status"
                     onChange={(e) => {
                       setStatus(e.target.value);
@@ -1506,17 +1594,22 @@ function ChecksheetFinalInspection() {
             )}
 
             <div className="col-span-3 flex flex-col justify-end">
-              {FinalInspection?.status == 'incoming' ? (
+              {isEditable ? (
                 <button
                   type="submit"
                   value="submit"
                   className="px-2 py-2 bg-green-700 w-full  text-white"
                 >
-                  SUBMIT CHECKSHEET
+                  {revisi ? 'SUBMIT ULANG (REVISI)' : 'SUBMIT CHECKSHEET'}
                 </button>
+              ) : FinalInspection?.bagian_tiket == 'approval' ? (
+                <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-2 text-center">
+                  Menunggu approval atasan
+                </p>
               ) : null}
             </div>
           </div>
+          <HistoryTimeline history={FinalInspection?.history} />
         </form>
       </main>
     </>

@@ -8,12 +8,11 @@ import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
 import ProsesCetakMesin from './ProsesFinalInspection';
 import ProsesCetakMesinHistory from './ProsesFinalInspectionHistory';
-import ProsesRabutMesinPending from './ProsesFinalInspectionPending';
 import ProsesHasilRabut from './ProsesFinalInspection';
 import ProsesSamplingRabutHistory from './ProsesFinalInspectionHistory';
 import ProsesFinalInspection from './ProsesFinalInspection';
-import ProsesFinalInspectionPending from './ProsesFinalInspectionPending';
 import ProsesFinalInspectionHistory from './ProsesFinalInspectionHistory';
+import ProsesFinalInspectionApproval from './ProsesFinalInspectionApproval';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -145,7 +144,8 @@ export default function TabFinalInspection() {
             >
               <Tab label="Ongoing JO" {...a11yProps(0)} />
               {/* <Tab label="Pending" {...a11yProps(1)} /> */}
-              <Tab label="History" {...a11yProps(1)} />
+              <Tab label="Approval" {...a11yProps(1)} />
+              <Tab label="History" {...a11yProps(2)} />
               <div className="flex w-full justify-end pr-4">
                 <p className="text-[#6D6C6C] text-sm font-semibold items-center flex ">
                   {tanggal}
@@ -161,6 +161,9 @@ export default function TabFinalInspection() {
           <ProsesFinalInspectionPending/>
         </TabPanel> */}
         <TabPanel value={value} index={1} dir={theme.direction}>
+          <ProsesFinalInspectionApproval />
+        </TabPanel>
+        <TabPanel value={value} index={2} dir={theme.direction}>
           <ProsesFinalInspectionHistory />
         </TabPanel>
       </Box>

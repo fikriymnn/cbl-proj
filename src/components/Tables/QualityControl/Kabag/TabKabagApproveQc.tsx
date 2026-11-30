@@ -7,6 +7,7 @@ import Tab from '@mui/material/Tab';
 import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
 import OKPQA from '../../Marketing/OKP/OKPQA';
+import FinalInspectionList from '../QualityInspection/FinalInspection/FinalInspectionList';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -137,6 +138,7 @@ export default function TabKabagApproveQC() {
               className="bg-white text-[#00499F] font-semibold mb-2 flex w-full"
             >
               <Tab label="OKP" {...a11yProps(0)} />
+              <Tab label="Final Inspection" {...a11yProps(1)} />
 
               <div className="flex w-full justify-end pr-4">
                 <p className="text-[#6D6C6C] text-sm font-semibold items-center flex ">
@@ -148,6 +150,10 @@ export default function TabKabagApproveQC() {
         </AppBar>
         <TabPanel value={value} index={0} dir={theme.direction}>
           <OKPQA />
+        </TabPanel>
+        <TabPanel value={value} index={1} dir={theme.direction}>
+          {/* Menu atasan: tombol Approve/Reject selalu tampil */}
+          <FinalInspectionList bagian="approval" actions="always" />
         </TabPanel>
       </Box>
     </>

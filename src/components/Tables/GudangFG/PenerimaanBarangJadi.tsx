@@ -125,10 +125,22 @@ function ActionModal({
   row: IncomingItem;
   type: 'approve' | 'reject';
   onClose: () => void;
-  onConfirm: (note: string) => void;
+  onConfirm: (note: string) => Promise<string | null>;
 }) {
   const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const isApprove = type === 'approve';
+  // Reject: catatan wajib karena tampil sebagai alasan revisi di QC
+  const canSubmit = isApprove || note.trim().length > 0;
+
+  const handleConfirm = async () => {
+    setSubmitting(true);
+    setError('');
+    const err = await onConfirm(isApprove ? note || 'oke' : note.trim());
+    setSubmitting(false);
+    if (err) setError(err);
+  };
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
@@ -236,23 +248,34 @@ function ActionModal({
                   d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
                 />
               </svg>
-              Status JO akan berubah menjadi <strong>Reject FG</strong> dan qty
-              terkirim akan dikurangi.
+              Barang akan <strong>dikembalikan ke QC</strong> untuk diinspeksi
+              ulang. Catatan di bawah akan tampil sebagai alasan revisi di
+              layar QC.
             </div>
           )}
 
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-gray-600">
-              Catatan:
+              {isApprove ? 'Catatan:' : 'Alasan reject (wajib):'}
             </label>
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Tulis catatan..."
+              placeholder={
+                isApprove
+                  ? 'Tulis catatan...'
+                  : 'cth: Kemasan rusak, cek ulang'
+              }
               rows={3}
               className="w-full rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none"
             />
           </div>
+
+          {error && (
+            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {error}
+            </div>
+          )}
         </div>
 
         <div className="px-5 pb-5 flex gap-3 justify-end">
@@ -263,14 +286,19 @@ function ActionModal({
             Batal
           </button>
           <button
-            onClick={() => onConfirm(note || 'oke')}
-            className={`px-4 py-2 text-white font-semibold rounded-lg text-sm transition-colors ${
+            onClick={handleConfirm}
+            disabled={!canSubmit || submitting}
+            className={`px-4 py-2 text-white font-semibold rounded-lg text-sm transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed ${
               isApprove
                 ? 'bg-green-500 hover:bg-green-600'
                 : 'bg-red-500 hover:bg-red-600'
             }`}
           >
-            {isApprove ? 'Approve' : 'Reject'}
+            {submitting
+              ? 'Memproses…'
+              : isApprove
+              ? 'Approve'
+              : 'Reject & Kembalikan ke QC'}
           </button>
         </div>
       </div>
@@ -328,8 +356,9 @@ const IncomingBarangJadi: React.FC = () => {
     }
   };
 
-  const handleAction = async (note: string): Promise<void> => {
-    if (!actionModal) return;
+  /** Return pesan error (modal tetap terbuka) atau null kalau berhasil. */
+  const handleAction = async (note: string): Promise<string | null> => {
+    if (!actionModal) return null;
     const { row, type } = actionModal;
     const endpoint =
       type === 'approve'
@@ -337,15 +366,35 @@ const IncomingBarangJadi: React.FC = () => {
         : `/fg/incomingBarangJadi/reject/${row.id}`;
     try {
       setIsLoading(true);
-      await axios.put(
+      const res = await axios.put(
         `${import.meta.env.VITE_API_LINK}${endpoint}`,
         { note_user: note },
         { withCredentials: true },
       );
+      // Endpoint ini membalas HTTP 200 juga saat gagal -> cek `success`
+      if (res.data && res.data.success === false) {
+        const code = res.data.status_code;
+        const msg = res.data.message || res.data.msg || 'Gagal memproses data';
+        if (code === 409) {
+          // Data sudah diproses user lain -> refresh daftar
+          fetchData();
+          return `${msg}. Data sudah diproses sebelumnya, daftar diperbarui.`;
+        }
+        return msg;
+      }
       setActionModal(null);
+      if (type === 'reject') {
+        alert('Barang dikembalikan ke QC untuk diinspeksi ulang.');
+      }
       fetchData();
-    } catch (err) {
+      return null;
+    } catch (err: any) {
       console.error(err);
+      return (
+        err?.response?.data?.message ||
+        err?.response?.data?.msg ||
+        'Gagal memproses data'
+      );
     } finally {
       setIsLoading(false);
     }

@@ -14,8 +14,20 @@ import Loading from '../../../../Loading';
 import ModalKosongan from '../../../../Modals/Qc/NCR/NCRResponQC';
 import formatInteger from '../../../../../utils/formaterInteger';
 import ModalKosonganSmall from '../../../../Modals/ModalKosonganSmall';
+import {
+  DensityEditor,
+  DensityRow,
+  DensitySummaryTable,
+  DensityView,
+  buildDataDensity,
+  initialDensityRows,
+} from './DensityPeriode';
 
 function CheckSheetCetakPeriode() {
+  // Form density per pengecekan periode (key: id periode point)
+  const [densityByPoint, setDensityByPoint] = useState<
+    Record<number, DensityRow[]>
+  >({});
   const [selectedECs, setSelectedECs] = useState<string[]>([]);
   const [cttPeriode, setcttPeriode] = useState<any>();
   const { id } = useParams();
@@ -284,14 +296,21 @@ function CheckSheetCetakPeriode() {
     numerator: any,
     jumlah_sampling: any,
     data_defect: any,
+    densityRows: DensityRow[],
   ) {
     const url = `${
       import.meta.env.VITE_API_LINK
     }/qc/cs/inspeksiCetakPeriodePoint/stop/${id}`;
+    // Density opsional: baris kosong dibuang, density dikirim sebagai angka.
+    // Selalu kirim array supaya density pengecekan ini = isi form.
+    const density = buildDataDensity(densityRows);
+    if ('error' in density) {
+      alert(density.error);
+      return;
+    }
     try {
       setIsLoading(true);
       const elapsedSeconds = calculateElapsedTime(startTime, new Date());
-      console.log(elapsedSeconds);
       const res = await axios.put(
         url,
         {
@@ -301,6 +320,7 @@ function CheckSheetCetakPeriode() {
           numerator: numerator,
           jumlah_sampling: jumlah_sampling,
           data_defect: data_defect,
+          data_density: density.data,
         },
         {
           withCredentials: true,
@@ -308,13 +328,25 @@ function CheckSheetCetakPeriode() {
       );
       setEyeC(null);
       setcttPeriode(null);
+      setDensityByPoint((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       getCetakMesinPeriode();
       setIsLoading(false);
     } catch (error: any) {
       setIsLoading(false);
       console.log(error);
+      alert(error?.response?.data?.msg || 'Gagal menyimpan pengecekan');
     }
   }
+
+  const getDensityRows = (point: any): DensityRow[] =>
+    densityByPoint[point.id] ?? initialDensityRows(point, cetakMesinPeriode);
+
+  const setDensityRows = (pointId: number, rows: DensityRow[]) =>
+    setDensityByPoint((prev) => ({ ...prev, [pointId]: rows }));
 
   async function tambahTaskCekPeriode(id: number) {
     const url = `${
@@ -1027,11 +1059,24 @@ function CheckSheetCetakPeriode() {
                                       },
                                     )}
                                   </div>
+                                  {Array.isArray(
+                                    data.inspeksi_cetak_periode_density,
+                                  ) && (
+                                    <DensityView
+                                      items={data.inspeksi_cetak_periode_density}
+                                    />
+                                  )}
                                 </div>
                               </>
                             );
                           },
                         )}
+                        <DensitySummaryTable
+                          points={
+                            cetakMesinPeriodeHistory?.inspeksi_cetak_periode?.[0]
+                              ?.inspeksi_cetak_periode_point ?? []
+                          }
+                        />
                       </>
                     </ModalKosongan>
                   </>
@@ -1460,6 +1505,7 @@ function CheckSheetCetakPeriode() {
                                       data.numerator,
                                       data.jumlah_sampling,
                                       data.inspeksi_cetak_periode_defect,
+                                      getDensityRows(data),
                                     );
                                     setShowNotOk(
                                       new Array(add != null && add.length).fill(
@@ -2140,6 +2186,18 @@ function CheckSheetCetakPeriode() {
                       </ModalAddPeriode>
                     )}
 
+                    {/* Density Section */}
+                    {data.status == 'on progress' ? (
+                      <DensityEditor
+                        rows={getDensityRows(data)}
+                        onChange={(rows) => setDensityRows(data.id, rows)}
+                      />
+                    ) : data.status == 'done' ? (
+                      <DensityView
+                        items={data.inspeksi_cetak_periode_density ?? []}
+                      />
+                    ) : null}
+
                     {/* Notes Section */}
                     <div className="border-t-8 border-blue-100 bg-gray-50">
                       <div className="p-4">
@@ -2165,6 +2223,13 @@ function CheckSheetCetakPeriode() {
                 );
               },
             )}
+            {/* Rekap density warna × periode */}
+            <DensitySummaryTable
+              points={
+                cetakMesinPeriode?.inspeksi_cetak_periode[0]
+                  ?.inspeksi_cetak_periode_point ?? []
+              }
+            />
             {/* Summary Section for All Periods - Not OK Defects */}
             <div className="border-8 border-red-300 bg-red-50 mt-4">
               <div className="px-4 py-4">
