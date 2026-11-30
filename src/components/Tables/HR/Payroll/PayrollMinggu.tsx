@@ -2,6 +2,13 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import convertTimeStampToDate from '../../../../utils/convertDate';
 import formatInteger from '../../../../utils/formaterInteger';
+import {
+  PeriodeTipeBadge,
+  TIPE_KARYAWAN_OPTIONS,
+  TIPE_PENGGAJIAN_OPTIONS,
+  apiErrorMsg,
+  tipePeriodeLabel,
+} from './payrollMingguanShared';
 // ─── Icons (inline SVG to avoid deps) ─────────────────────────────────────────
 const IconCalendar = () => (
   <svg
@@ -146,10 +153,14 @@ function PayrollMinggu() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDept, setFilterDept] = useState('');
   const [filterDiv, setFilterDiv] = useState('');
-  // ── NEW FILTERS ──
-  const [filterTipePenggajian, setFilterTipePenggajian] = useState('');
-  const [filterTipeKaryawan, setFilterTipeKaryawan] = useState('');
-  // ─────────────────
+  // Tipe pengajuan (wajib): 1 pengajuan = 1 periode untuk 1 kombinasi tipe
+  const [tipePenggajian, setTipePenggajian] = useState('');
+  const [tipeKaryawan, setTipeKaryawan] = useState('');
+  const [conflictPeriode, setConflictPeriode] = useState<any>(null);
+  const [saveError, setSaveError] = useState<{
+    msg: string;
+    names: string[];
+  } | null>(null);
   const [openModal, setOpenModal] = useState<number | null>(null);
   const [showDetailAbsen, setShowDetailAbsen] = useState(false);
   const [showDetailRincian, setShowDetailRincian] = useState(false);
@@ -188,25 +199,14 @@ function PayrollMinggu() {
       ] as string[])
     : [];
 
-  const tipePenggajianOptions: string[] = payWeek
-    ? ([
-        ...new Set(
-          (payWeek.detail as any[])
-            .map((d) => d.summaryPayroll?.tipe_penggajian)
-            .filter(Boolean),
-        ),
-      ] as string[])
-    : [];
-
-  const tipeKaryawanOptions: string[] = payWeek
-    ? ([
-        ...new Set(
-          (payWeek.detail as any[])
-            .map((d) => d.summaryPayroll?.tipe_karyawan)
-            .filter(Boolean),
-        ),
-      ] as string[])
-    : [];
+  // Ganti periode / tipe -> hasil hitungan lama tidak berlaku lagi
+  function resetResult() {
+    setPayWeek(null);
+    setPeriodStatus('idle');
+    setConflictPeriode(null);
+    setSaveError(null);
+    setOpenModal(null);
+  }
 
   useEffect(() => {
     if (!payWeek?.detail) {
@@ -226,23 +226,8 @@ function PayrollMinggu() {
       list = list.filter((d) => d.summaryPayroll?.department === filterDept);
     if (filterDiv)
       list = list.filter((d) => d.summaryPayroll?.divisi === filterDiv);
-    if (filterTipePenggajian)
-      list = list.filter(
-        (d) => d.summaryPayroll?.tipe_penggajian === filterTipePenggajian,
-      );
-    if (filterTipeKaryawan)
-      list = list.filter(
-        (d) => d.summaryPayroll?.tipe_karyawan === filterTipeKaryawan,
-      );
     setFilteredData(list);
-  }, [
-    payWeek,
-    searchQuery,
-    filterDept,
-    filterDiv,
-    filterTipePenggajian,
-    filterTipeKaryawan,
-  ]);
+  }, [payWeek, searchQuery, filterDept, filterDiv]);
 
   // ── API calls ──────────────────────────────────────────────────────────────
   async function checkAndFetch() {
@@ -250,19 +235,27 @@ function PayrollMinggu() {
       showToast('Pilih tanggal dari & sampai', 'error');
       return;
     }
+    if (!tipePenggajian || !tipeKaryawan) {
+      showToast('Pilih tipe penggajian & tipe karyawan', 'error');
+      return;
+    }
+    resetResult();
     setPeriodStatus('checking');
     setIsLoading(true);
     // Reset filters when loading new data
     setFilterDept('');
     setFilterDiv('');
-    setFilterTipePenggajian('');
-    setFilterTipeKaryawan('');
     setSearchQuery('');
     try {
       await axios.get(
         `${import.meta.env.VITE_API_LINK}/hr/payroll/checkBayarMingguanPeriode`,
         {
-          params: { periode_dari: dateFrom, periode_sampai: dateTo },
+          params: {
+            periode_dari: dateFrom,
+            periode_sampai: dateTo,
+            tipe_penggajian: tipePenggajian,
+            tipe_karyawan: tipeKaryawan,
+          },
           withCredentials: true,
         },
       );
@@ -270,19 +263,25 @@ function PayrollMinggu() {
       const res = await axios.get(
         `${import.meta.env.VITE_API_LINK}/hr/payrollAll`,
         {
-          params: { startDate: dateFrom, endDate: dateTo },
+          params: {
+            startDate: dateFrom,
+            endDate: dateTo,
+            tipe_penggajian: tipePenggajian,
+            tipe_karyawan: tipeKaryawan,
+          },
           withCredentials: true,
         },
       );
-      console.log(res.data);
       setPayWeek(res.data.data);
       showToast('Data payroll berhasil dimuat');
     } catch (err: any) {
       if (err.response?.status === 404) {
         setPeriodStatus('exists');
-        showToast('Periode ini sudah pernah dibuat sebelumnya', 'error');
+        setConflictPeriode(err.response?.data?.data ?? null);
+        showToast('Periode bentrok dengan pengajuan lain', 'error');
       } else {
-        showToast('Gagal memuat data', 'error');
+        setPeriodStatus('idle');
+        showToast(apiErrorMsg(err, 'Gagal memuat data'), 'error');
       }
     } finally {
       setIsLoading(false);
@@ -291,18 +290,64 @@ function PayrollMinggu() {
 
   async function submitPayroll() {
     if (!payWeek) return;
+    // Hasil hitungan harus untuk tipe yang sedang dipilih
+    if (
+      (payWeek.tipe_penggajian && payWeek.tipe_penggajian !== tipePenggajian) ||
+      (payWeek.tipe_karyawan && payWeek.tipe_karyawan !== tipeKaryawan)
+    ) {
+      showToast('Tipe berubah, silakan cek & muat ulang periode', 'error');
+      resetResult();
+      return;
+    }
     setIsLoading(true);
+    setSaveError(null);
     try {
+      // detailAbsensi tidak dipakai backend saat simpan -> tidak dikirim
+      const dataPayroll = {
+        ...payWeek,
+        tipe_penggajian: payWeek.tipe_penggajian ?? tipePenggajian,
+        tipe_karyawan: payWeek.tipe_karyawan ?? tipeKaryawan,
+        detail: (payWeek.detail ?? []).map((d: any) => ({
+          summaryPayroll: d.summaryPayroll,
+        })),
+      };
       await axios.post(
         `${import.meta.env.VITE_API_LINK}/hr/payroll/bayarMingguanPeriode`,
-        { data_payroll: payWeek },
+        { data_payroll: dataPayroll },
         { withCredentials: true },
       );
       showToast('Payroll berhasil disimpan!');
-      setPayWeek(null);
-      setPeriodStatus('idle');
-    } catch {
-      showToast('Gagal menyimpan payroll', 'error');
+      resetResult();
+    } catch (err: any) {
+      const msg = apiErrorMsg(err, 'Gagal menyimpan payroll');
+      const data = err.response?.data?.data;
+      // Untuk error karyawan (tipe tidak sesuai / sudah masuk pengajuan lain)
+      const names: string[] = Array.isArray(data)
+        ? data.map((d: any) => {
+            const nama =
+              d.nama_karyawan ??
+              d.karyawan?.name ??
+              (d.id_karyawan ? `ID ${d.id_karyawan}` : '-');
+            if (d.periode_dari) {
+              return `${nama} — sudah di pengajuan ${convertTimeStampToDate(
+                d.periode_dari,
+              )} s/d ${convertTimeStampToDate(d.periode_sampai)}`;
+            }
+            if (d.tipe_penggajian || d.tipe_karyawan) {
+              return `${nama} — tipe ${tipePeriodeLabel(d)}`;
+            }
+            return nama;
+          })
+        : [];
+      if (err.response?.status === 400) {
+        setSaveError({ msg, names });
+        // Periode bentrok: data berisi periode yang bentrok
+        if (data && !Array.isArray(data) && data.periode_dari) {
+          setConflictPeriode(data);
+          setPeriodStatus('exists');
+        }
+      }
+      showToast(msg, 'error');
     } finally {
       setIsLoading(false);
     }
@@ -369,7 +414,10 @@ function PayrollMinggu() {
                 <input
                   type="date"
                   value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
+                    resetResult();
+                  }}
                   className="pl-9 pr-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
                 />
               </div>
@@ -385,14 +433,57 @@ function PayrollMinggu() {
                 <input
                   type="date"
                   value={dateTo}
-                  onChange={(e) => setDateTo(e.target.value)}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
+                    resetResult();
+                  }}
                   className="pl-9 pr-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
                 />
               </div>
             </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                Tipe Penggajian <span className="text-red-500">*</span>
+              </label>
+              <select
+                value={tipePenggajian}
+                onChange={(e) => {
+                  setTipePenggajian(e.target.value);
+                  resetResult();
+                }}
+                className="px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 capitalize min-w-[160px]"
+              >
+                <option value="">Pilih…</option>
+                {TIPE_PENGGAJIAN_OPTIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                Tipe Karyawan <span className="text-red-500">*</span>
+              </label>
+              <select
+                value={tipeKaryawan}
+                onChange={(e) => {
+                  setTipeKaryawan(e.target.value);
+                  resetResult();
+                }}
+                className="px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 capitalize min-w-[160px]"
+              >
+                <option value="">Pilih…</option>
+                {TIPE_KARYAWAN_OPTIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
             <button
               onClick={checkAndFetch}
-              disabled={isLoading}
+              disabled={isLoading || !tipePenggajian || !tipeKaryawan}
               className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-all shadow-sm active:scale-95"
             >
               <IconSearch />
@@ -401,9 +492,42 @@ function PayrollMinggu() {
           </div>
 
           {periodStatus === 'exists' && (
-            <div className="mt-3 flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              ⚠ Periode ini sudah dibuat. Silakan cek tab{' '}
-              <strong>Pengajuan</strong>.
+            <div className="mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              ⚠ Periode bentrok dengan pengajuan lain untuk tipe yang sama.
+              {conflictPeriode?.periode_dari && (
+                <>
+                  {' '}
+                  Bentrok dengan periode{' '}
+                  <strong>
+                    {convertTimeStampToDate(conflictPeriode.periode_dari)} —{' '}
+                    {convertTimeStampToDate(conflictPeriode.periode_sampai)}
+                  </strong>{' '}
+                  ({tipePeriodeLabel(conflictPeriode)}
+                  {conflictPeriode.status
+                    ? `, status ${conflictPeriode.status}`
+                    : ''}
+                  ).
+                </>
+              )}{' '}
+              Silakan cek tab <strong>Pengajuan</strong>.
+            </div>
+          )}
+          {saveError && (
+            <div className="mt-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              <div className="font-semibold">✕ {saveError.msg}</div>
+              {saveError.names.length > 0 && (
+                <>
+                  <ul className="list-disc ml-5 mt-1 space-y-0.5">
+                    {saveError.names.map((n, i) => (
+                      <li key={i}>{n}</li>
+                    ))}
+                  </ul>
+                  <div className="mt-1 text-red-600">
+                    Hubungi HR untuk menentukan karyawan tersebut masuk
+                    pengajuan yang mana.
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -422,7 +546,16 @@ function PayrollMinggu() {
                   {convertTimeStampToDate(payWeek.periode_dari)} —{' '}
                   {convertTimeStampToDate(payWeek.periode_sampai)}
                 </span>
-                <span className="ml-3 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">
+                <span className="ml-2">
+                  <PeriodeTipeBadge
+                    periode={{
+                      tipe_penggajian:
+                        payWeek.tipe_penggajian ?? tipePenggajian,
+                      tipe_karyawan: payWeek.tipe_karyawan ?? tipeKaryawan,
+                    }}
+                  />
+                </span>
+                <span className="ml-1 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">
                   {filteredData.length} karyawan
                 </span>
               </div>
@@ -479,55 +612,12 @@ function PayrollMinggu() {
                     ))}
                   </select>
                 </div>
-                {/* Tipe Penggajian — NEW */}
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
-                    <IconFilter />
-                  </span>
-                  <select
-                    value={filterTipePenggajian}
-                    onChange={(e) => setFilterTipePenggajian(e.target.value)}
-                    className="pl-9 pr-8 py-2 text-sm border border-slate-200 rounded-xl bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="">Semua Tipe Penggajian</option>
-                    {tipePenggajianOptions.map((t) => (
-                      <option key={t} value={t} className="capitalize">
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Tipe Karyawan — NEW */}
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
-                    <IconFilter />
-                  </span>
-                  <select
-                    value={filterTipeKaryawan}
-                    onChange={(e) => setFilterTipeKaryawan(e.target.value)}
-                    className="pl-9 pr-8 py-2 text-sm border border-slate-200 rounded-xl bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="">Semua Tipe Karyawan</option>
-                    {tipeKaryawanOptions.map((t) => (
-                      <option key={t} value={t} className="capitalize">
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
                 {/* Clear filters chip — shown when any filter is active */}
-                {(filterDept ||
-                  filterTipePenggajian ||
-                  filterTipeKaryawan ||
-                  searchQuery) && (
+                {(filterDept || filterDiv || searchQuery) && (
                   <button
                     onClick={() => {
                       setFilterDept('');
                       setFilterDiv('');
-                      setFilterTipePenggajian('');
-                      setFilterTipeKaryawan('');
                       setSearchQuery('');
                     }}
                     className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-red-600 bg-slate-100 hover:bg-red-50 border border-slate-200 hover:border-red-200 px-3 py-2 rounded-xl transition-all"
@@ -684,7 +774,8 @@ function PayrollMinggu() {
               <IconCalendar />
             </div>
             <p className="text-sm font-medium">
-              Pilih periode untuk memuat data payroll
+              Pilih periode, tipe penggajian, dan tipe karyawan untuk memuat
+              data payroll
             </p>
           </div>
         )}

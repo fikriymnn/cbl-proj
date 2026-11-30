@@ -11,6 +11,7 @@ import TableAbsenMentah from './AbsenMentah';
 import RekapAbsen from './RekapAbsenHR';
 import RekapAbsenHR from './RekapAbsenHR';
 import HistoryKetidaksesuaianSPL from './HistoryKetidakSesuaianSPL';
+import LogAbsenInOut from './LogAbsenInOut';
 
 
 interface TabPanelProps {
@@ -145,6 +146,7 @@ export default function TabAbsenHR() {
                             <Tab label="Absen Data" {...a11yProps(1)} />
                             <Tab label="Rekap Absen" {...a11yProps(2)} />
                             <Tab label="History Ketidaksesuaian SPL" {...a11yProps(3)} />
+                            <Tab label="Riwayat Perubahan Absen" {...a11yProps(4)} />
 
 
                             <div className="flex w-full justify-end pr-4">
@@ -169,6 +171,10 @@ export default function TabAbsenHR() {
 
                 <TabPanel value={value} index={3} dir={theme.direction}>
                     <HistoryKetidaksesuaianSPL />
+                </TabPanel>
+
+                <TabPanel value={value} index={4} dir={theme.direction}>
+                    <LogAbsenInOut />
                 </TabPanel>
             </Box>
         </>

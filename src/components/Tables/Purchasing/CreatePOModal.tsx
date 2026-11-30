@@ -191,7 +191,14 @@ interface CreatePOModalProps {
   onSuccess: () => void;
 }
 
-const todayISO = (): string => new Date().toISOString().slice(0, 10);
+// Tanggal hari ini (waktu lokal), format YYYY-MM-DD
+const todayISO = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+    2,
+    '0',
+  )}-${String(d.getDate()).padStart(2, '0')}`;
+};
 const uid = (): string =>
   `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -763,22 +770,8 @@ const CreatePOModal: React.FC<CreatePOModalProps> = ({
     [vendors, vendorId],
   );
 
-  // Earliest need date across the selected JOs; today if none.
-  const derivedTglKirim = useMemo(() => {
-    const times = rows
-      .map((r) => r.jo.tgl_kirim)
-      .filter(Boolean)
-      .map((d) => new Date(d).getTime())
-      .filter((t) => !Number.isNaN(t));
-    if (times.length === 0) return todayISO();
-    return new Date(Math.min(...times)).toISOString().slice(0, 10);
-  }, [rows]);
-
-  const [tglKirim, setTglKirim] = useState<string>(derivedTglKirim);
-  useEffect(() => {
-    setTglKirim(derivedTglKirim);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Default Tanggal Kirim PO = hari ini (bukan tgl kirim JO); user bisa ubah.
+  const [tglKirim, setTglKirim] = useState<string>(() => todayISO());
 
   // --- Allocation mutation helpers ---
 

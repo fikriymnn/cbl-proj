@@ -4,9 +4,145 @@ import axios from 'axios';
 import Loading from '../../../../Loading';
 import ModalKosonganSmall from '../../../../Modals/ModalKosonganSmall';
 import Select from 'react-select';
+import LogAbsenInOut from './LogAbsenInOut';
+import {
+  ABSEN_INOUT_URL,
+  CHECKTYPE_LABEL,
+  absenErrorMsg,
+  formatCheckTimeUTC,
+  isLoginError,
+} from './absenInOutHelpers';
+
+type NoteAction = 'add' | 'update' | 'delete';
+
+interface PendingAction {
+  action: NoteAction;
+  /** Ringkasan data yang ditampilkan di modal catatan */
+  summary: { label: string; value: string }[];
+  /** Body request tanpa note */
+  payload: any;
+  onSuccess: () => void;
+}
+
+const NOTE_ACTION_TEXT: Record<
+  NoteAction,
+  { title: string; button: string; color: string }
+> = {
+  add: {
+    title: 'Konfirmasi Tambah Absen',
+    button: 'Tambah',
+    color: 'bg-emerald-600 hover:bg-emerald-700',
+  },
+  update: {
+    title: 'Konfirmasi Ubah Absen',
+    button: 'Simpan Perubahan',
+    color: 'bg-blue-600 hover:bg-blue-700',
+  },
+  delete: {
+    title: 'Konfirmasi Hapus Absen',
+    button: 'Hapus',
+    color: 'bg-red-600 hover:bg-red-700',
+  },
+};
+
+/** Modal catatan wajib sebelum tambah / ubah / hapus. */
+function NoteConfirmModal({
+  pending,
+  isLoading,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  pending: PendingAction;
+  isLoading: boolean;
+  error: string;
+  onConfirm: (note: string) => void;
+  onClose: () => void;
+}) {
+  const [note, setNote] = useState('');
+  const text = NOTE_ACTION_TEXT[pending.action];
+  const noteValid = note.trim().length > 0;
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+      <div
+        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+        onClick={() => !isLoading && onClose()}
+      />
+      <div className="relative w-full max-w-md bg-white rounded-xl shadow-2xl">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="font-bold text-slate-800">{text.title}</h3>
+          <button
+            onClick={onClose}
+            disabled={isLoading}
+            className="text-slate-400 hover:text-slate-700 text-xl leading-none"
+          >
+            ×
+          </button>
+        </div>
+        <div className="px-5 py-4 space-y-4">
+          <div className="bg-slate-50 rounded-lg p-3 space-y-1">
+            {pending.summary.map((s) => (
+              <div key={s.label} className="flex justify-between gap-3 text-sm">
+                <span className="text-slate-500">{s.label}</span>
+                <span className="font-medium text-slate-800 text-right">
+                  {s.value}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-semibold text-slate-700">
+              Catatan <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              autoFocus
+              rows={3}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="cth: Lupa absen pulang, konfirmasi dari atasan"
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+            <p className="text-xs text-slate-400">
+              Catatan akan tersimpan di riwayat perubahan absen.
+            </p>
+          </div>
+          {error && (
+            <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {error}
+            </div>
+          )}
+        </div>
+        <div className="px-5 py-4 border-t border-slate-200 flex gap-2">
+          <button
+            onClick={onClose}
+            disabled={isLoading}
+            className="flex-1 px-4 py-2.5 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50"
+          >
+            Batal
+          </button>
+          <button
+            onClick={() => onConfirm(note.trim())}
+            disabled={!noteValid || isLoading}
+            className={`flex-1 px-4 py-2.5 text-white text-sm font-semibold rounded-lg transition-colors disabled:bg-slate-400 disabled:cursor-not-allowed ${text.color}`}
+          >
+            {isLoading ? 'Memproses…' : text.button}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function TableAbsenMentah() {
+  const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(false);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [pendingError, setPendingError] = useState('');
+  const [logKaryawan, setLogKaryawan] = useState<{
+    id: number;
+    nama: string;
+  } | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const kosong: any = [];
   const [options, setOptions] = useState([]);
@@ -71,32 +207,78 @@ function TableAbsenMentah() {
   const [tglNew, settglNew] = useState<any>(null);
   const [hoursNew, setHoursNew] = useState<any>(null);
 
-  async function putAbsen(id: any, checkTime: any, index: any) {
-    const url = `${import.meta.env.VITE_API_LINK}/hr/absensiInOut`;
+  // ── Kirim request tambah / ubah / hapus setelah catatan diisi ─────────────
+  async function confirmPending(note: string) {
+    if (!pending) return;
+    setIsLoading(true);
+    setPendingError('');
     try {
-      setIsLoading(true);
-      const res = await axios.put(
-        url,
-        {
-          id_karyawan: id,
-          checktime: checkTime,
-          date: tglNewEdit,
-          jam: hoursNewEdit,
-          type_check: typeCheckEdit,
-        },
-        {
+      const body = { ...pending.payload, note };
+      if (pending.action === 'add') {
+        await axios.post(ABSEN_INOUT_URL, body, { withCredentials: true });
+      } else if (pending.action === 'update') {
+        await axios.put(ABSEN_INOUT_URL, body, { withCredentials: true });
+      } else {
+        await axios.delete(ABSEN_INOUT_URL, {
+          data: body,
           withCredentials: true,
-        },
-      );
-      closeEdit(index);
-      setIsLoading(false);
+        });
+      }
+      const done = pending.onSuccess;
+      setPending(null);
+      done();
       getabsen(dateFrom, dateTo);
-
-      console.log(res.data);
     } catch (error: any) {
+      // Gagal: modal tetap terbuka, tampilkan msg dari backend
+      setPendingError(absenErrorMsg(error, 'Gagal menyimpan data absen'));
+      if (isLoginError(error)) {
+        alert('Sesi login habis, silakan login ulang');
+        navigate('/auth/signin');
+      }
+    } finally {
       setIsLoading(false);
-      console.log(error);
     }
+  }
+
+  function openPending(p: PendingAction) {
+    setPendingError('');
+    setPending(p);
+  }
+
+  function putAbsen(data: any, index: any) {
+    if (!tglNewEdit || !hoursNewEdit) {
+      alert('Tanggal dan jam baru wajib diisi');
+      return;
+    }
+    if (typeCheckEdit !== 0 && typeCheckEdit !== 1) {
+      alert('Pilih tipe check');
+      return;
+    }
+    openPending({
+      action: 'update',
+      summary: [
+        { label: 'Karyawan', value: data.nama },
+        {
+          label: 'Data lama',
+          value: `${formatCheckTimeUTC(data.checkTime)} (${data.checkType})`,
+        },
+        {
+          label: 'Data baru',
+          value: `${tglNewEdit} ${hoursNewEdit} (${
+            CHECKTYPE_LABEL[String(typeCheckEdit)]
+          })`,
+        },
+      ],
+      payload: {
+        id_karyawan: data.userid,
+        // checktime persis dari GET, jangan diubah formatnya
+        checktime: data.checkTime,
+        date: tglNewEdit,
+        jam: hoursNewEdit,
+        type_check: String(typeCheckEdit),
+      },
+      onSuccess: () => closeEdit(index),
+    });
   }
   const [hoursNewEdit, setHoursNewEdit] = useState<any>(null);
   const [typeCheckEdit, setTypeCheckEdit] = useState<any>(null);
@@ -126,52 +308,54 @@ function TableAbsenMentah() {
   const [idKaryawan, setIdKaryawan] = useState<any>();
   const [tglNewEdit, settglNewEdit] = useState<any>(null);
 
-  async function postAbsen() {
-    const url = `${import.meta.env.VITE_API_LINK}/hr/absensiInOut`;
-    try {
-      setIsLoading(true);
-      const res = await axios.post(
-        url,
-        {
-          id_karyawan: idKaryawan,
-          date: tglNew,
-          jam: hoursNew,
-          type_check: typeCheck,
-        },
-        {
-          withCredentials: true,
-        },
-      );
-      closeModalHistory();
-      setIsLoading(false);
-      alert('Absen Manual Berhasil Ditambah');
-      getabsen(dateFrom, dateTo);
-
-      console.log(res.data);
-    } catch (error: any) {
-      setIsLoading(false);
-      console.log(error);
+  function postAbsen() {
+    if (!idKaryawan || !tglNew || !hoursNew || typeCheck == null) {
+      alert('Karyawan, tanggal, jam, dan tipe check wajib diisi');
+      return;
     }
+    const namaKaryawan =
+      userList?.find((u: any) => u.userid == idKaryawan)?.name ??
+      `ID ${idKaryawan}`;
+    openPending({
+      action: 'add',
+      summary: [
+        { label: 'Karyawan', value: namaKaryawan },
+        { label: 'Tanggal & jam', value: `${tglNew} ${hoursNew}` },
+        { label: 'Tipe', value: CHECKTYPE_LABEL[String(typeCheck)] },
+      ],
+      payload: {
+        id_karyawan: idKaryawan,
+        date: tglNew,
+        jam: hoursNew,
+        type_check: String(typeCheck),
+      },
+      onSuccess: () => {
+        closeModalHistory();
+        setIdKaryawan(undefined);
+        settglNew(null);
+        setHoursNew(null);
+        setTypeCheck(null);
+        alert('Absen Manual Berhasil Ditambah');
+      },
+    });
   }
-  async function hapusAbsen(idk: any, checkTime: any) {
-    if (window.confirm('Apakah Anda yakin ingin Menghapus Data Absen Ini?')) {
-      const url = `${import.meta.env.VITE_API_LINK}/hr/absensiInOut`;
-      try {
-        setIsLoading(true);
-        const res = await axios.delete(url, {
-          data: {
-            id_karyawan: idk,
-            checktime: checkTime,
-          },
-          withCredentials: true,
-        });
-        setIsLoading(false);
-        getabsen(dateFrom, dateTo);
-      } catch (error: any) {
-        setIsLoading(false);
-        console.log(error);
-      }
-    }
+
+  function hapusAbsen(data: any) {
+    openPending({
+      action: 'delete',
+      summary: [
+        { label: 'Karyawan', value: data.nama },
+        {
+          label: 'Data',
+          value: `${formatCheckTimeUTC(data.checkTime)} (${data.checkType})`,
+        },
+      ],
+      payload: {
+        id_karyawan: data.userid,
+        checktime: data.checkTime,
+      },
+      onSuccess: () => {},
+    });
   }
   async function getMasterUser() {
     const url = `${import.meta.env.VITE_API_LINK}/hr/karyawan`;
@@ -511,17 +695,27 @@ function TableAbsenMentah() {
                             onClick={() =>
                               openEdit(i, date, time, data.checkType)
                             }
-                            className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"
+                            className="flex-1 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"
                           >
                             Edit
                           </button>
                           <button
-                            onClick={() =>
-                              hapusAbsen(data.userid, data.checkTime)
-                            }
-                            className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg transition-colors"
+                            onClick={() => hapusAbsen(data)}
+                            className="flex-1 px-3 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg transition-colors"
                           >
                             Delete
+                          </button>
+                          <button
+                            onClick={() =>
+                              setLogKaryawan({
+                                id: data.userid,
+                                nama: data.nama,
+                              })
+                            }
+                            title="Riwayat perubahan absen karyawan ini"
+                            className="flex-1 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg transition-colors"
+                          >
+                            Riwayat
                           </button>
                         </div>
 
@@ -553,7 +747,9 @@ function TableAbsenMentah() {
                                   <input
                                     type="text"
                                     className="px-4 py-2 bg-slate-100 border border-slate-300 rounded-lg text-slate-600 cursor-not-allowed"
-                                    value={data.checkTime}
+                                    value={`${formatCheckTimeUTC(
+                                      data.checkTime,
+                                    )} (${data.checkType})`}
                                     readOnly
                                   />
                                 </div>
@@ -634,7 +830,7 @@ function TableAbsenMentah() {
                                 <button
                                   disabled={isLoading}
                                   onClick={() => {
-                                    putAbsen(data.userid, data.checkTime, i);
+                                    putAbsen(data, i);
                                   }}
                                   className="mt-4 w-full px-6 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white font-semibold rounded-lg transition-colors shadow-sm"
                                 >
@@ -661,6 +857,50 @@ function TableAbsenMentah() {
               )}
             </div>
           </div>
+
+          {/* Modal catatan (tambah / ubah / hapus) */}
+          {pending && (
+            <NoteConfirmModal
+              key={`${pending.action}-${JSON.stringify(pending.payload)}`}
+              pending={pending}
+              isLoading={isLoading}
+              error={pendingError}
+              onConfirm={confirmPending}
+              onClose={() => {
+                setPending(null);
+                setPendingError('');
+              }}
+            />
+          )}
+
+          {/* Modal riwayat perubahan per karyawan */}
+          {logKaryawan && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+              <div
+                className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+                onClick={() => setLogKaryawan(null)}
+              />
+              <div className="relative w-full max-w-6xl max-h-[90vh] overflow-y-auto bg-slate-50 rounded-xl shadow-2xl">
+                <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3 bg-white border-b border-slate-200">
+                  <h3 className="font-bold text-slate-800">
+                    Riwayat Perubahan Absen — {logKaryawan.nama}
+                  </h3>
+                  <button
+                    onClick={() => setLogKaryawan(null)}
+                    className="text-slate-400 hover:text-slate-700 text-2xl leading-none"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="p-4">
+                  <LogAbsenInOut
+                    idKaryawan={logKaryawan.id}
+                    namaKaryawan={logKaryawan.nama}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </main>
       )}
     </>

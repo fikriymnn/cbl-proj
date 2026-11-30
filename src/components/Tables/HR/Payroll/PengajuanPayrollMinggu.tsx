@@ -3,6 +3,32 @@ import axios from 'axios';
 import convertTimeStampToDate from '../../../../utils/convertDate';
 import formatInteger from '../../../../utils/formaterInteger';
 import LogoSrc from '../../../../images/logo/logo-cbl 1.svg';
+import {
+  PayrollSummaryCards,
+  PeriodeTipeBadge,
+  TIPE_KARYAWAN_OPTIONS,
+  TIPE_PENGGAJIAN_OPTIONS,
+  ZoomControls,
+  computePayrollSummary,
+  exportPayrollPeriodeExcel,
+  fmtLabel,
+} from './payrollMingguanShared';
+
+export const IconExcel = () => (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+  >
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <polyline points="14 2 14 8 20 8" />
+    <line x1="8" y1="13" x2="16" y2="19" />
+    <line x1="16" y1="13" x2="8" y2="19" />
+  </svg>
+);
 
 // ─── Icons ─────────────────────────────────────────────────────────────────────
 const IconCalendar = () => (
@@ -491,7 +517,7 @@ function triggerPrintSlip(periodeData: any, logoDataUri: string = '') {
 }
 
 // ─── Status Badge ──────────────────────────────────────────────────────────────
-const StatusBadge = ({ status }: { status: string }) => {
+export const StatusBadge =({ status }: { status: string }) => {
   const map: Record<
     string,
     { bg: string; text: string; dot: string; label: string }
@@ -519,6 +545,12 @@ const StatusBadge = ({ status }: { status: string }) => {
       text: 'text-emerald-700',
       dot: 'bg-emerald-500',
       label: 'Selesai',
+    },
+    rejected: {
+      bg: 'bg-red-50',
+      text: 'text-red-700',
+      dot: 'bg-red-500',
+      label: 'Ditolak',
     },
   };
   const s = map[status?.toLowerCase()] ?? {
@@ -780,6 +812,7 @@ interface EmployeeDetailModalProps {
   onClose: () => void;
   onRefresh: () => void;
   showToast: (msg: string, type?: 'success' | 'error') => void;
+  readOnly?: boolean;
 }
 function EmployeeDetailModal({
   employee,
@@ -787,14 +820,16 @@ function EmployeeDetailModal({
   onClose,
   onRefresh,
   showToast,
+  readOnly = false,
 }: EmployeeDetailModalProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [employeeData, setEmployeeData] = useState<any>(employee);
   const biodata = employeeData.karyawan?.biodata_karyawan?.[0];
   const isDraft =
-    periodeData.status?.toLowerCase() === 'draft' ||
-    periodeData.status?.toLowerCase() === 'rejected';
+    !readOnly &&
+    (periodeData.status?.toLowerCase() === 'draft' ||
+      periodeData.status?.toLowerCase() === 'rejected');
 
   async function refreshEmployee() {
     try {
@@ -1088,15 +1123,19 @@ interface PeriodDetailModalProps {
   onPay: (id: number) => void;
   onSubmit: (id: number) => void;
   showToast: (msg: string, type?: 'success' | 'error') => void;
+  readOnly?: boolean;
 }
-function PeriodDetailModal({
+export function PeriodDetailModal({
   periode,
   onClose,
   onRefresh,
   onPay,
   onSubmit,
   showToast,
+  readOnly = false,
 }: PeriodDetailModalProps) {
+  const [zoom, setZoom] = useState(1);
+  const [showSummary, setShowSummary] = useState(true);
   const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
   const [search, setSearch] = useState('');
   const [localPeriode, setLocalPeriode] = useState<any>(periode);
@@ -1229,71 +1268,37 @@ function PeriodDetailModal({
 
   const totalKaryawan = localPeriode.payroll_detail?.length ?? 0;
   const isDraft =
-    localPeriode.status?.toLowerCase() === 'draft' ||
-    localPeriode.status?.toLowerCase() === 'rejected';
-  const isIncomingPay = localPeriode.status?.toLowerCase() === 'incoming pay';
-  // Kumpulkan semua label bayaran unik dari karyawan yang terfilter
-  const allBayaranLabels: string[] = useMemo(() => {
-    const labelSet = new Set<string>();
-    filtered.forEach((emp: any) => {
-      (emp.detail_payroll ?? [])
-        .filter((d: any) => d.tipe === 'bayaran')
-        .forEach((d: any) => labelSet.add(d.label));
-    });
-    return Array.from(labelSet);
-  }, [filtered]);
-  const allPotonganLabels: string[] = useMemo(() => {
-    const labelSet = new Set<string>();
-    filtered.forEach((emp: any) => {
-      (emp.detail_payroll ?? [])
-        .filter((d: any) => d.tipe === 'potongan')
-        .forEach((d: any) => labelSet.add(d.label));
-    });
-    return Array.from(labelSet);
-  }, [filtered]);
+    !readOnly &&
+    (localPeriode.status?.toLowerCase() === 'draft' ||
+      localPeriode.status?.toLowerCase() === 'rejected');
+  const isIncomingPay =
+    !readOnly && localPeriode.status?.toLowerCase() === 'incoming pay';
 
-  // totals for summary row
-  const columnTotals = useMemo(() => {
-    const bayaranTotals: Record<string, number> = {};
-    const potonganTotals: Record<string, number> = {};
-    let totalPotonganSum = 0;
-    let subTotalSum = 0;
-
-    filtered.forEach((emp: any) => {
-      (emp.detail_payroll ?? []).forEach((d: any) => {
-        if (d.tipe === 'bayaran') {
-          bayaranTotals[d.label] =
-            (bayaranTotals[d.label] ?? 0) + Number(d.total);
-        } else if (d.tipe === 'potongan') {
-          potonganTotals[d.label] =
-            (potonganTotals[d.label] ?? 0) + Number(d.total);
-        }
-      });
-      totalPotonganSum += Number(emp.total_potongan || 0);
-      subTotalSum += Number(emp.sub_total_upah || 0);
-    });
-
-    return { bayaranTotals, potonganTotals, totalPotonganSum, subTotalSum };
-  }, [filtered]);
-  const labelMap: Record<string, string> = {
-    tunjanganKopi: 'Tunjangan Kopi',
-    uangHadir: 'Uang Hadir',
-    uangLembur: 'Uang Lembur',
-    uangMakanLembur: 'Uang Makan Lembur',
-    upahHarian: 'Upah Harian',
-    tunjanganKerjaMalam: 'Tunjangan Kerja Malam',
-    upahHarianSakit: 'Upah Harian Sakit',
-    // tambah mapping lain di sini sesuai kebutuhan
+  // Ringkasan total per komponen (mengikuti filter yang aktif)
+  const summary = useMemo(() => computePayrollSummary(filtered), [filtered]);
+  const allBayaranLabels = summary.bayaranLabels;
+  const allPotonganLabels = summary.potonganLabels;
+  const columnTotals = {
+    bayaranTotals: summary.bayaranTotals,
+    potonganTotals: summary.potonganTotals,
+    totalPotonganSum: summary.totalPotongan,
+    subTotalSum: summary.totalKeseluruhan,
   };
 
-  const fmtLabel = (raw: string): string => {
-    if (labelMap[raw]) return labelMap[raw];
-    // fallback: pisah camelCase dengan spasi jika tidak ada di map
-    return raw
-      .replace(/([A-Z])/g, ' $1')
-      .replace(/^./, (c) => c.toUpperCase())
-      .trim();
-  };
+  function handleExportExcel() {
+    const filterInfo = [
+      search && `Cari: ${search}`,
+      filterDepartment && `Department: ${filterDepartment}`,
+      filterDivisi && `Divisi: ${filterDivisi}`,
+      filterTipePenggajian && `Tipe Penggajian: ${filterTipePenggajian}`,
+      filterTipeKaryawan && `Tipe Karyawan: ${filterTipeKaryawan}`,
+    ].filter(Boolean) as string[];
+    try {
+      exportPayrollPeriodeExcel(localPeriode, filtered, filterInfo);
+    } catch {
+      showToast('Gagal export Excel', 'error');
+    }
+  }
 
   return (
     <>
@@ -1302,7 +1307,7 @@ function PeriodDetailModal({
           className="absolute inset-0 bg-black/40 backdrop-blur-sm"
           onClick={onClose}
         />
-        <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-7xl mx-4 max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-[96vw] mx-4 max-h-[94vh] flex flex-col overflow-hidden">
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-slate-200 flex-shrink-0">
             <div className="flex items-center gap-3">
@@ -1319,6 +1324,7 @@ function PeriodDetailModal({
                     {convertTimeStampToDate(localPeriode.periode_sampai)}
                   </h2>
                   <StatusBadge status={localPeriode.status} />
+                  <PeriodeTipeBadge periode={localPeriode} />
                   {isFetching && (
                     <span className="w-4 h-4 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin inline-block" />
                   )}
@@ -1330,6 +1336,13 @@ function PeriodDetailModal({
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                onClick={handleExportExcel}
+                disabled={filtered.length === 0}
+                className="flex items-center gap-1.5 bg-green-50 hover:bg-green-600 hover:text-white text-green-700 text-xs font-bold px-3 py-2 rounded-xl border border-green-200 hover:border-green-600 transition-all active:scale-95 disabled:opacity-50"
+              >
+                <IconExcel /> Export Excel
+              </button>
               {/* ── [NEW] Tombol Print Slip – selalu tampil ── */}
               <button
                 onClick={handlePrintSlip}
@@ -1364,8 +1377,9 @@ function PeriodDetailModal({
           </div>
 
           {/* Search + Filter bar */}
-          <div className="px-6 py-3 border-b border-slate-100 flex-shrink-0 bg-slate-50 space-y-2">
-            <div className="relative max-w-sm">
+          <div className="px-6 py-3 border-b border-slate-100 flex-shrink-0 bg-slate-50 space-y-2 max-h-[45vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="relative max-w-sm flex-1 min-w-[220px]">
               <svg
                 width="14"
                 height="14"
@@ -1386,6 +1400,25 @@ function PeriodDetailModal({
                 className="pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl bg-white w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSummary(!showSummary)}
+                className={`text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  showSummary
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400'
+                }`}
+              >
+                {showSummary ? 'Sembunyikan Ringkasan' : 'Tampilkan Ringkasan'}
+              </button>
+              <span className="text-xs text-slate-500 font-semibold">
+                Zoom
+              </span>
+              <ZoomControls zoom={zoom} setZoom={setZoom} />
+            </div>
+            </div>
+            {showSummary && <PayrollSummaryCards summary={summary} />}
             <div className="flex items-center gap-2 flex-wrap">
               {departmentOptions.length > 0 && (
                 <div className="relative">
@@ -1525,8 +1558,11 @@ function PeriodDetailModal({
           </div>
 
           {/* Employee table */}
-          <div className="overflow-y-auto overflow-x-auto flex-1">
-            <table className="w-full text-sm">
+          <div className="overflow-y-auto overflow-x-auto flex-1 min-h-[200px]">
+            <table
+              className="w-full text-sm"
+              style={{ zoom } as React.CSSProperties}
+            >
               <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-20">
                 <tr>
                   {/* Kolom # */}
@@ -1742,7 +1778,7 @@ function PeriodDetailModal({
             <div className="flex items-center gap-4 text-sm">
               <span className="text-xs text-slate-500">Total Keseluruhan</span>
               <span className="font-bold text-slate-800">
-                Rp {formatInteger(periode.total)}
+                Rp {formatInteger(localPeriode.total)}
               </span>
             </div>
           </div>
@@ -1756,6 +1792,7 @@ function PeriodDetailModal({
           onClose={() => setSelectedEmployee(null)}
           onRefresh={refreshLocalPeriode}
           showToast={showToast}
+          readOnly={readOnly}
         />
       )}
     </>
@@ -1763,11 +1800,19 @@ function PeriodDetailModal({
 }
 
 // ─── Main Component ────────────────────────────────────────────────────────────
-function PengajuanPayrollMinggu() {
+interface PayrollPeriodeListProps {
+  /** 'pengajuan' = bisa ajukan/bayar/edit, 'history' = hanya lihat & export */
+  mode?: 'pengajuan' | 'history';
+}
+
+export function PayrollPeriodeList({ mode = 'pengajuan' }: PayrollPeriodeListProps) {
+  const readOnly = mode === 'history';
   const [isLoading, setIsLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [payWeek, setPayWeek] = useState<any>(null);
   const [selectedPeriode, setSelectedPeriode] = useState<any>(null);
+  const [filterTipePenggajian, setFilterTipePenggajian] = useState('');
+  const [filterTipeKaryawan, setFilterTipeKaryawan] = useState('');
   const [toast, setToast] = useState<{
     msg: string;
     type: 'success' | 'error';
@@ -1780,16 +1825,23 @@ function PengajuanPayrollMinggu() {
 
   useEffect(() => {
     fetchPayroll();
-  }, [page]);
+  }, [page, filterTipePenggajian, filterTipeKaryawan]);
 
   async function fetchPayroll() {
     setIsLoading(true);
     try {
       const res = await axios.get(
         `${import.meta.env.VITE_API_LINK}/hr/payroll/bayarMingguanPeriode`,
-        { params: { page, limit: 10 }, withCredentials: true },
+        {
+          params: {
+            page,
+            limit: 10,
+            tipe_penggajian: filterTipePenggajian || undefined,
+            tipe_karyawan: filterTipeKaryawan || undefined,
+          },
+          withCredentials: true,
+        },
       );
-      console.log('fetchPayroll res:', res.data);
       setPayWeek(res.data);
     } catch {
       showToast('Gagal memuat data', 'error');
@@ -1840,8 +1892,17 @@ function PengajuanPayrollMinggu() {
     }
   }
 
+  function handleExportCard(periode: any) {
+    try {
+      exportPayrollPeriodeExcel(periode, periode.payroll_detail ?? []);
+    } catch {
+      showToast('Gagal export Excel', 'error');
+    }
+  }
+
   const totalPage = payWeek?.total_page ?? 1;
   const periodeList: any[] = payWeek?.data ?? [];
+  const hasTipeFilter = filterTipePenggajian || filterTipeKaryawan;
 
   return (
     <div className="min-h-screen bg-slate-50 font-sans">
@@ -1849,21 +1910,85 @@ function PengajuanPayrollMinggu() {
 
       {/* Header */}
       <div className="bg-white border-b border-slate-200 px-6 py-4 sticky top-0 z-30">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
             <h1 className="text-lg font-bold text-slate-800 tracking-tight">
-              Pengajuan Payroll Mingguan
+              {readOnly
+                ? 'History Payroll Mingguan'
+                : 'Pengajuan Payroll Mingguan'}
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
-              Daftar periode payroll — lihat detail, edit, dan ajukan
+              {readOnly
+                ? 'Riwayat periode payroll — lihat detail, print slip, dan export Excel'
+                : 'Daftar periode payroll — lihat detail, edit, dan ajukan'}
             </p>
           </div>
-          {payWeek && (
-            <div className="text-xs text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full">
-              {periodeList.length} periode dimuat
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                <IconFilter />
+              </span>
+              <select
+                value={filterTipePenggajian}
+                onChange={(e) => {
+                  setFilterTipePenggajian(e.target.value);
+                  setPage(1);
+                }}
+                className="pl-9 pr-8 py-2 text-sm border border-slate-200 rounded-xl bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500 capitalize"
+              >
+                <option value="">Semua Tipe Penggajian</option>
+                {TIPE_PENGGAJIAN_OPTIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                <IconFilter />
+              </span>
+              <select
+                value={filterTipeKaryawan}
+                onChange={(e) => {
+                  setFilterTipeKaryawan(e.target.value);
+                  setPage(1);
+                }}
+                className="pl-9 pr-8 py-2 text-sm border border-slate-200 rounded-xl bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500 capitalize"
+              >
+                <option value="">Semua Tipe Karyawan</option>
+                {TIPE_KARYAWAN_OPTIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {hasTipeFilter && (
+              <button
+                onClick={() => {
+                  setFilterTipePenggajian('');
+                  setFilterTipeKaryawan('');
+                  setPage(1);
+                }}
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-red-600 bg-slate-100 hover:bg-red-50 border border-slate-200 hover:border-red-200 px-3 py-2 rounded-xl transition-all"
+              >
+                <IconX /> Reset
+              </button>
+            )}
+            {payWeek && (
+              <div className="text-xs text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full">
+                {periodeList.length} periode dimuat
+              </div>
+            )}
+          </div>
         </div>
+        {hasTipeFilter && (
+          <p className="text-[11px] text-slate-400 mt-2">
+            Filter tipe tidak menampilkan data lama (tanpa tipe / "Semua
+            tipe"). Kosongkan filter untuk melihat semuanya.
+          </p>
+        )}
       </div>
 
       <div className="px-6 py-5 mx-auto">
@@ -1875,35 +2000,22 @@ function PengajuanPayrollMinggu() {
               {periodeList.map((periode: any, i: number) => {
                 const totalKaryawan = periode.payroll_detail?.length ?? 0;
                 const isDraft =
-                  periode.status?.toLowerCase() === 'draft' ||
-                  periode.status?.toLowerCase() === 'rejected';
+                  !readOnly &&
+                  (periode.status?.toLowerCase() === 'draft' ||
+                    periode.status?.toLowerCase() === 'rejected');
                 const isIncomingPay =
-                  periode.status?.toLowerCase() === 'incoming pay';
-                const tipePenggajianSet = [
-                  ...new Set(
-                    (periode.payroll_detail ?? [])
-                      .map((d: any) => d.tipe_penggajian)
-                      .filter(Boolean),
-                  ),
-                ] as string[];
-                const tipeKaryawanSet = [
-                  ...new Set(
-                    (periode.payroll_detail ?? [])
-                      .map((d: any) => d.tipe_karyawan)
-                      .filter(Boolean),
-                  ),
-                ] as string[];
+                  !readOnly && periode.status?.toLowerCase() === 'incoming pay';
 
                 return (
                   <div
                     key={periode.id ?? i}
                     className="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden"
                   >
-                    <div className="flex items-center gap-4 px-5 py-4">
+                    <div className="flex items-center gap-4 px-5 py-4 flex-wrap">
                       <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
                         {(page - 1) * 10 + i + 1}
                       </div>
-                      <div className="flex-1 min-w-0">
+                      <div className="flex-1 min-w-[260px]">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-bold text-slate-800 text-sm">
                             {convertTimeStampToDate(periode.periode_dari)}
@@ -1911,6 +2023,7 @@ function PengajuanPayrollMinggu() {
                             {convertTimeStampToDate(periode.periode_sampai)}
                           </span>
                           <StatusBadge status={periode.status} />
+                          <PeriodeTipeBadge periode={periode} />
                         </div>
                         <div className="flex items-center gap-3 mt-1 flex-wrap">
                           <span className="text-xs text-slate-400 flex items-center gap-1">
@@ -1931,27 +2044,6 @@ function PengajuanPayrollMinggu() {
                             </>
                           )}
                         </div>
-                        {(tipePenggajianSet.length > 0 ||
-                          tipeKaryawanSet.length > 0) && (
-                          <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                            {tipePenggajianSet.map((t) => (
-                              <span
-                                key={t}
-                                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-50 text-violet-700 border border-violet-200 capitalize"
-                              >
-                                {t}
-                              </span>
-                            ))}
-                            {tipeKaryawanSet.map((t) => (
-                              <span
-                                key={t}
-                                className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-50 text-cyan-700 border border-cyan-200 capitalize"
-                              >
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        )}
                       </div>
                       <div className="text-right flex-shrink-0">
                         <div className="text-xs text-slate-400">Total Gaji</div>
@@ -1959,8 +2051,14 @@ function PengajuanPayrollMinggu() {
                           Rp {formatInteger(periode.total)}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        {/* ── [NEW] Tombol Print Slip di card ── */}
+                      <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
+                        <button
+                          onClick={() => handleExportCard(periode)}
+                          disabled={totalKaryawan === 0}
+                          className="flex items-center gap-1.5 bg-green-50 hover:bg-green-600 hover:text-white text-green-700 text-xs font-bold px-3 py-2 rounded-xl border border-green-200 hover:border-green-600 transition-all active:scale-95 disabled:opacity-50"
+                        >
+                          <IconExcel /> Excel
+                        </button>
                         <button
                           onClick={() => triggerPrintSlip(periode, '')}
                           className="flex items-center gap-1.5 bg-violet-50 hover:bg-violet-600 hover:text-white text-violet-700 text-xs font-bold px-3 py-2 rounded-xl border border-violet-200 hover:border-violet-600 transition-all active:scale-95"
@@ -2001,6 +2099,8 @@ function PengajuanPayrollMinggu() {
                             ? 'w-3/4 bg-blue-500'
                             : periode.status === 'incoming approved'
                             ? 'w-1/2 bg-amber-500'
+                            : periode.status === 'rejected'
+                            ? 'w-1/4 bg-red-400'
                             : 'w-1/4 bg-slate-300'
                         }`}
                       />
@@ -2051,10 +2151,14 @@ function PengajuanPayrollMinggu() {
               📋
             </div>
             <p className="text-sm font-medium">
-              Belum ada data pengajuan payroll
+              {readOnly
+                ? 'Belum ada history payroll'
+                : 'Belum ada data pengajuan payroll'}
             </p>
             <p className="text-xs text-slate-300 mt-1">
-              Buat payroll baru di tab Payroll Mingguan
+              {hasTipeFilter
+                ? 'Coba kosongkan filter tipe'
+                : 'Buat payroll baru di tab Payroll Mingguan'}
             </p>
           </div>
         )}
@@ -2068,10 +2172,15 @@ function PengajuanPayrollMinggu() {
           onPay={handlePay}
           onSubmit={handleSubmit}
           showToast={showToast}
+          readOnly={readOnly}
         />
       )}
     </div>
   );
+}
+
+function PengajuanPayrollMinggu() {
+  return <PayrollPeriodeList mode="pengajuan" />;
 }
 
 export default PengajuanPayrollMinggu;
