@@ -135,6 +135,19 @@ export function computePayrollSummary(employees: any[]): PayrollSummary {
   };
 }
 
+/**
+ * Total periode = jumlah subtotal semua karyawan. `periode.total` dari backend
+ * bisa tidak ikut berubah saat item ditambah / dihapus, jadi hanya dipakai kalau
+ * detail karyawan tidak ada.
+ */
+export function totalPeriode(periode: any): number {
+  const detail: any[] = periode?.payroll_detail ?? [];
+  if (detail.length === 0) return Number(periode?.total || 0);
+  return Math.round(
+    detail.reduce((sum, emp) => sum + Number(emp.sub_total_upah || 0), 0),
+  );
+}
+
 /** Per karyawan: total per label. */
 export function empLabelTotals(emp: any) {
   const bayaran: Record<string, number> = {};

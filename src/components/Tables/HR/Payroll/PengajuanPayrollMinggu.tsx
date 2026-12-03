@@ -12,6 +12,7 @@ import {
   computePayrollSummary,
   exportPayrollPeriodeExcel,
   fmtLabel,
+  totalPeriode,
 } from './payrollMingguanShared';
 
 export const IconExcel = () => (
@@ -517,7 +518,7 @@ function triggerPrintSlip(periodeData: any, logoDataUri: string = '') {
 }
 
 // ─── Status Badge ──────────────────────────────────────────────────────────────
-export const StatusBadge =({ status }: { status: string }) => {
+export const StatusBadge = ({ status }: { status: string }) => {
   const map: Record<
     string,
     { bg: string; text: string; dot: string; label: string }
@@ -1321,7 +1322,7 @@ export function PeriodDetailModal({
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {totalKaryawan} karyawan · Total Rp{' '}
-                  {formatInteger(localPeriode.total)}
+                  {formatInteger(totalPeriode(localPeriode))}
                 </p>
               </div>
             </div>
@@ -1369,44 +1370,46 @@ export function PeriodDetailModal({
           {/* Search + Filter bar */}
           <div className="px-6 py-3 border-b border-slate-100 flex-shrink-0 bg-slate-50 space-y-2 max-h-[45vh] overflow-y-auto">
             <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="relative max-w-sm flex-1 min-w-[220px]">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                type="text"
-                placeholder="Cari nama atau NIK…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl bg-white w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowSummary(!showSummary)}
-                className={`text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
-                  showSummary
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400'
-                }`}
-              >
-                {showSummary ? 'Sembunyikan Ringkasan' : 'Tampilkan Ringkasan'}
-              </button>
-              <span className="text-xs text-slate-500 font-semibold">
-                Zoom
-              </span>
-              <ZoomControls zoom={zoom} setZoom={setZoom} />
-            </div>
+              <div className="relative max-w-sm flex-1 min-w-[220px]">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  type="text"
+                  placeholder="Cari nama atau NIK…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl bg-white w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSummary(!showSummary)}
+                  className={`text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                    showSummary
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400'
+                  }`}
+                >
+                  {showSummary
+                    ? 'Sembunyikan Ringkasan'
+                    : 'Tampilkan Ringkasan'}
+                </button>
+                <span className="text-xs text-slate-500 font-semibold">
+                  Zoom
+                </span>
+                <ZoomControls zoom={zoom} setZoom={setZoom} />
+              </div>
             </div>
             {showSummary && <PayrollSummaryCards summary={summary} />}
             <div className="flex items-center gap-2 flex-wrap">
@@ -1759,19 +1762,6 @@ export function PeriodDetailModal({
               )}
             </table>
           </div>
-
-          {/* Footer */}
-          <div className="px-6 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between flex-shrink-0">
-            <span className="text-xs text-slate-500">
-              {filtered.length} dari {totalKaryawan} karyawan ditampilkan
-            </span>
-            <div className="flex items-center gap-4 text-sm">
-              <span className="text-xs text-slate-500">Total Keseluruhan</span>
-              <span className="font-bold text-slate-800">
-                Rp {formatInteger(localPeriode.total)}
-              </span>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -1795,7 +1785,9 @@ interface PayrollPeriodeListProps {
   mode?: 'pengajuan' | 'history';
 }
 
-export function PayrollPeriodeList({ mode = 'pengajuan' }: PayrollPeriodeListProps) {
+export function PayrollPeriodeList({
+  mode = 'pengajuan',
+}: PayrollPeriodeListProps) {
   const readOnly = mode === 'history';
   const [isLoading, setIsLoading] = useState(false);
   const [page, setPage] = useState(1);
@@ -1834,6 +1826,7 @@ export function PayrollPeriodeList({ mode = 'pengajuan' }: PayrollPeriodeListPro
           withCredentials: true,
         },
       );
+      console.log('fetchPayroll res.data', res.data);
       setPayWeek(res.data);
     } catch {
       showToast('Gagal memuat data', 'error');
@@ -1977,8 +1970,8 @@ export function PayrollPeriodeList({ mode = 'pengajuan' }: PayrollPeriodeListPro
         </div>
         {hasTipeFilter && (
           <p className="text-[11px] text-slate-400 mt-2">
-            Filter tipe tidak menampilkan data lama (tanpa tipe / "Semua
-            tipe"). Kosongkan filter untuk melihat semuanya.
+            Filter tipe tidak menampilkan data lama (tanpa tipe / "Semua tipe").
+            Kosongkan filter untuk melihat semuanya.
           </p>
         )}
       </div>
@@ -2040,7 +2033,7 @@ export function PayrollPeriodeList({ mode = 'pengajuan' }: PayrollPeriodeListPro
                       <div className="text-right flex-shrink-0">
                         <div className="text-xs text-slate-400">Total Gaji</div>
                         <div className="font-bold text-slate-800">
-                          Rp {formatInteger(periode.total)}
+                          Rp {formatInteger(totalPeriode(periode))}
                         </div>
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
