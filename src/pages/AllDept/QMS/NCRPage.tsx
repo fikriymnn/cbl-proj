@@ -84,38 +84,20 @@ export default function NCRPage({
   const myDept = me?.departmentId ?? undefined;
   const deptScope = mode === 'report' && scope === 'dept';
 
-  // GET /ncr tidak punya filter department → untuk scope dept ambil semua
-  // (tanpa page/limit, relasi tetap lengkap) lalu saring & paginasi di FE.
-  const {
-    rows: raw,
-    totalPage: rawPages,
-    loading,
-    error,
-    reload,
-  } = useQmsList(
+  const { rows, totalPage, loading, error, reload } = useQmsList(
     '/ncr',
     {
-      ...(deptScope ? {} : { page, limit: PAGE_LIMIT }), // page & limit berpasangan
+      page,
+      limit: PAGE_LIMIT,
       ...(cfg.status
         ? { status: cfg.status }
         : { bagian_tiket: 'history', status: status?.value }),
       tipe_ncr: tipe?.value,
       tanggal: tanggal || undefined,
+      id_department: deptScope ? myDept : undefined,
     },
-    !deptScope || !!myDept,
+    !deptScope || !!myDept, // tunggu department user supaya tidak memuat semua
   );
-
-  const scoped = deptScope
-    ? raw.filter((r: any) =>
-        (r.data_department ?? []).some((d: any) => d.id_department === myDept),
-      )
-    : raw;
-  const rows = deptScope
-    ? scoped.slice((page - 1) * PAGE_LIMIT, page * PAGE_LIMIT)
-    : raw;
-  const totalPage = deptScope
-    ? Math.max(1, Math.ceil(scoped.length / PAGE_LIMIT))
-    : rawPages;
 
   const afterChange = () => {
     reload();

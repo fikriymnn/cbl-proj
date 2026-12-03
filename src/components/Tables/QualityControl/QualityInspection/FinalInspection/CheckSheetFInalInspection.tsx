@@ -16,6 +16,7 @@ import {
   RevisiReason,
   apiMsg,
   canApproveFinal,
+  formatQty,
   isRevisi,
   useMe,
 } from './finalInspectionApproval';
@@ -60,7 +61,11 @@ function ChecksheetFinalInspection() {
           setnoPallet(data.no_pallet ?? undefined);
           setnoPacking(data.no_packing ?? undefined);
           setnoBarcode(data.no_barcode ?? undefined);
-          setQtyKirimFg(data.quantity_kirim_fg ?? undefined);
+          setQtyKirimFg(
+            data.quantity_kirim_fg == null || data.quantity_kirim_fg === ''
+              ? undefined
+              : Number(data.quantity_kirim_fg),
+          );
           setCatatan(data.catatan ?? undefined);
           if (
             data.status === 'bisa kirim' ||
@@ -690,7 +695,7 @@ function ChecksheetFinalInspection() {
 
                     <p>
                       <span className="font-semibold">QTY Kirim FG:</span>{' '}
-                      {FinalInspection?.quantity_kirim_fg}
+                      {formatQty(FinalInspection?.quantity_kirim_fg)}
                     </p>
                     <p className="mt-2">
                       <span className="font-semibold">Catatan:</span>
@@ -1495,10 +1500,14 @@ function ChecksheetFinalInspection() {
                     required
                     name=""
                     id=""
-                    defaultValue={FinalInspection?.quantity_kirim_fg ?? undefined}
+                    inputMode="numeric"
+                    value={formatQty(qtyKirimFg)}
                     onChange={(e) => {
-                      const qtyKirimFgChange = parseInt(e.target.value);
-                      setQtyKirimFg(qtyKirimFgChange);
+                      // Tampil dengan titik ribuan, disimpan sebagai angka
+                      const digits = e.target.value.replace(/\D/g, '');
+                      setQtyKirimFg(
+                        digits === '' ? undefined : parseInt(digits, 10),
+                      );
                     }}
                     className="w-full border rounded px-2"
                   ></input>
@@ -1508,11 +1517,7 @@ function ChecksheetFinalInspection() {
                     name=""
                     id=""
                     disabled
-                    defaultValue={FinalInspection?.quantity_kirim_fg}
-                    onChange={(e) => {
-                      const qtyKirimFgChange = parseInt(e.target.value);
-                      setQtyKirimFg(qtyKirimFgChange);
-                    }}
+                    value={formatQty(FinalInspection?.quantity_kirim_fg)}
                     className="w-full border rounded px-2"
                   ></input>
                 )}

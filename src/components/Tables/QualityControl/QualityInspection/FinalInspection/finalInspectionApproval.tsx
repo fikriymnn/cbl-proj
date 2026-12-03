@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import convertDateTime from '../../../../../utils/converDateTime';
+import formatInteger from '../../../../../utils/formaterInteger';
 
 // Approval inspeksi final (lihat frontend-inspeksi-final-approval.md)
 
@@ -22,6 +23,13 @@ export function useMe() {
       .catch(() => setMe(null));
   }, []);
   return me;
+}
+
+/** Qty dengan titik ribuan; kosong kalau belum diisi. */
+export function formatQty(val: any): string {
+  if (val === null || val === undefined || val === '') return '';
+  const n = Number(val);
+  return isNaN(n) ? String(val) : formatInteger(n);
 }
 
 export const isRevisi = (data: any) =>
@@ -132,7 +140,7 @@ function SnapshotModal({ snapshot, onClose }: { snapshot: any; onClose: () => vo
     ['Qty Packing', snapshot.qty_packing],
     ['Jumlah Packing', snapshot.jumlah_packing],
     ['No Barcode', snapshot.no_barcode],
-    ['Qty Kirim FG', snapshot.quantity_kirim_fg],
+    ['Qty Kirim FG', formatQty(snapshot.quantity_kirim_fg)],
     ['Status', snapshot.status],
     ['Catatan', snapshot.catatan],
   ];
@@ -324,7 +332,7 @@ function ApprovalModal({
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500">Qty kirim FG</span>
-              <span className="font-semibold">{data.quantity_kirim_fg ?? '-'}</span>
+              <span className="font-semibold">{formatQty(data.quantity_kirim_fg) || '-'}</span>
             </div>
           </div>
           {isApprove ? (

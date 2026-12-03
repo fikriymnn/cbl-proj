@@ -2,6 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import convertTimeStampToDate from '../../../../utils/convertDate';
 import formatInteger from '../../../../utils/formaterInteger';
+import {
+  PayrollSummaryCards,
+  PeriodeTipeBadge,
+  ZoomControls,
+  computePayrollSummary,
+} from './payrollMingguanShared';
 
 // ─── Icons ─────────────────────────────────────────────────────────────────────
 const IconCalendar = () => (
@@ -764,6 +770,8 @@ function PeriodDetailModal({
   onReject,
   showToast,
 }: PeriodDetailModalProps) {
+  const [zoom, setZoom] = useState(1);
+  const [showSummary, setShowSummary] = useState(true);
   const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
   const [search, setSearch] = useState('');
 
@@ -857,6 +865,7 @@ function PeriodDetailModal({
   }
 
   const totalKaryawan = periode.payroll_detail?.length ?? 0;
+  const summary = computePayrollSummary(filtered);
 
   // Kumpulkan semua label bayaran unik dari karyawan yang terfilter
   const allBayaranLabels: string[] = useMemo(() => {
@@ -896,7 +905,7 @@ function PeriodDetailModal({
           className="absolute inset-0 bg-black/40 backdrop-blur-sm"
           onClick={onClose}
         />
-        <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-7xl mx-4 max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-[96vw] mx-4 max-h-[94vh] flex flex-col overflow-hidden">
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-slate-200 flex-shrink-0">
             <div className="flex items-center gap-3">
@@ -913,6 +922,7 @@ function PeriodDetailModal({
                     {convertTimeStampToDate(periode.periode_sampai)}
                   </h2>
                   <StatusBadge status={periode.status} />
+                  <PeriodeTipeBadge periode={periode} />
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {totalKaryawan} karyawan · Total Rp{' '}
@@ -953,9 +963,10 @@ function PeriodDetailModal({
           </div>
 
           {/* Search + Filter bar (inside modal) */}
-          <div className="px-6 py-3 border-b border-slate-100 flex-shrink-0 bg-slate-50 space-y-2">
+          <div className="px-6 py-3 border-b border-slate-100 flex-shrink-0 bg-slate-50 max-h-[45vh] overflow-y-auto space-y-2">
             {/* Search */}
-            <div className="relative max-w-sm">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="relative max-w-sm flex-1 min-w-[220px]">
               <svg
                 width="14"
                 height="14"
@@ -976,6 +987,23 @@ function PeriodDetailModal({
                 className="pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl bg-white w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSummary(!showSummary)}
+                className={`text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  showSummary
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400'
+                }`}
+              >
+                {showSummary ? 'Sembunyikan Ringkasan' : 'Tampilkan Ringkasan'}
+              </button>
+              <span className="text-xs text-slate-500 font-semibold">Zoom</span>
+              <ZoomControls zoom={zoom} setZoom={setZoom} />
+            </div>
+            </div>
+            {showSummary && <PayrollSummaryCards summary={summary} />}
 
             {/* Filters */}
             <div className="flex items-center gap-2 flex-wrap">
@@ -1120,8 +1148,11 @@ function PeriodDetailModal({
           </div>
 
           {/* Employee table */}
-          <div className="overflow-y-auto overflow-x-auto flex-1">
-            <table className="w-full text-sm">
+          <div className="overflow-y-auto overflow-x-auto flex-1 min-h-[200px]">
+            <table
+              className="w-full text-sm"
+              style={{ zoom } as React.CSSProperties}
+            >
               <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-20">
                 <tr>
                   {/* Kolom # */}
@@ -1424,6 +1455,7 @@ function ApprovePayroll() {
                             {convertTimeStampToDate(periode.periode_sampai)}
                           </span>
                           <StatusBadge status={periode.status} />
+                          <PeriodeTipeBadge periode={periode} />
                         </div>
                         <div className="flex items-center gap-3 mt-1">
                           <span className="text-xs text-slate-400 flex items-center gap-1">

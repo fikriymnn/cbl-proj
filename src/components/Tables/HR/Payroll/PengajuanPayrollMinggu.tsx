@@ -810,7 +810,7 @@ interface EmployeeDetailModalProps {
   employee: any;
   periodeData: any;
   onClose: () => void;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
   showToast: (msg: string, type?: 'success' | 'error') => void;
   readOnly?: boolean;
 }
@@ -831,27 +831,10 @@ function EmployeeDetailModal({
     (periodeData.status?.toLowerCase() === 'draft' ||
       periodeData.status?.toLowerCase() === 'rejected');
 
-  async function refreshEmployee() {
-    try {
-      const res = await axios.get(
-        `${import.meta.env.VITE_API_LINK}/hr/payroll/bayarMingguanPeriode`,
-        { withCredentials: true },
-      );
-      const periods: any[] = res.data?.data ?? [];
-      for (const p of periods) {
-        const found = p.payroll_detail?.find(
-          (e: any) => e.id === employeeData.id,
-        );
-        if (found) {
-          setEmployeeData(found);
-          break;
-        }
-      }
-      onRefresh();
-    } catch {
-      /* silently fail */
-    }
-  }
+  // Data karyawan mengikuti hasil muat ulang periode di modal induk
+  useEffect(() => {
+    setEmployeeData(employee);
+  }, [employee]);
 
   async function deleteDetail(idDetail: number) {
     if (!confirm('Hapus item ini?')) return;
@@ -868,7 +851,7 @@ function EmployeeDetailModal({
         { withCredentials: true },
       );
       showToast('Item berhasil dihapus');
-      await refreshEmployee();
+      await onRefresh();
     } catch {
       showToast('Gagal menghapus item', 'error');
     } finally {
@@ -925,17 +908,17 @@ function EmployeeDetailModal({
             {[
               {
                 label: 'Total Upah',
-                value: `Rp ${formatInteger(employee.total_upah)}`,
+                value: `Rp ${formatInteger(employeeData.total_upah)}`,
                 cls: 'bg-emerald-50 border-emerald-200 text-emerald-700',
               },
               {
                 label: 'Total Potongan',
-                value: `Rp ${formatInteger(employee.total_potongan)}`,
+                value: `Rp ${formatInteger(employeeData.total_potongan)}`,
                 cls: 'bg-red-50 border-red-200 text-red-700',
               },
               {
                 label: 'Sub Total',
-                value: `Rp ${formatInteger(employee.sub_total_upah)}`,
+                value: `Rp ${formatInteger(employeeData.sub_total_upah)}`,
                 cls: 'bg-blue-50 border-blue-200 text-blue-800',
               },
             ].map((c) => (
@@ -1124,6 +1107,8 @@ interface PeriodDetailModalProps {
   onSubmit: (id: number) => void;
   showToast: (msg: string, type?: 'success' | 'error') => void;
   readOnly?: boolean;
+  /** Query daftar (halaman + filter) tempat periode ini dimuat */
+  listParams?: Record<string, any>;
 }
 export function PeriodDetailModal({
   periode,
@@ -1133,6 +1118,7 @@ export function PeriodDetailModal({
   onSubmit,
   showToast,
   readOnly = false,
+  listParams,
 }: PeriodDetailModalProps) {
   const [zoom, setZoom] = useState(1);
   const [showSummary, setShowSummary] = useState(true);
@@ -1206,13 +1192,17 @@ export function PeriodDetailModal({
   async function refreshLocalPeriode() {
     setIsFetching(true);
     try {
-      const res = await axios.get(
-        `${import.meta.env.VITE_API_LINK}/hr/payroll/bayarMingguanPeriode`,
-        { withCredentials: true },
-      );
-      const fresh = (res.data?.data ?? []).find(
-        (p: any) => p.id === localPeriode.id,
-      );
+      const cari = async (params?: Record<string, any>) => {
+        const res = await axios.get(
+          `${import.meta.env.VITE_API_LINK}/hr/payroll/bayarMingguanPeriode`,
+          { params, withCredentials: true },
+        );
+        return (res.data?.data ?? []).find(
+          (p: any) => p.id === localPeriode.id,
+        );
+      };
+      // Muat halaman yang sama dengan daftar; kalau sudah bergeser, cari di semua
+      const fresh = (await cari(listParams)) ?? (await cari());
       if (fresh) {
         setLocalPeriode(fresh);
         if (selectedEmployee) {
@@ -1827,18 +1817,20 @@ export function PayrollPeriodeList({ mode = 'pengajuan' }: PayrollPeriodeListPro
     fetchPayroll();
   }, [page, filterTipePenggajian, filterTipeKaryawan]);
 
+  const listParams = {
+    page,
+    limit: 10,
+    tipe_penggajian: filterTipePenggajian || undefined,
+    tipe_karyawan: filterTipeKaryawan || undefined,
+  };
+
   async function fetchPayroll() {
     setIsLoading(true);
     try {
       const res = await axios.get(
         `${import.meta.env.VITE_API_LINK}/hr/payroll/bayarMingguanPeriode`,
         {
-          params: {
-            page,
-            limit: 10,
-            tipe_penggajian: filterTipePenggajian || undefined,
-            tipe_karyawan: filterTipeKaryawan || undefined,
-          },
+          params: listParams,
           withCredentials: true,
         },
       );
@@ -2173,6 +2165,7 @@ export function PayrollPeriodeList({ mode = 'pengajuan' }: PayrollPeriodeListPro
           onSubmit={handleSubmit}
           showToast={showToast}
           readOnly={readOnly}
+          listParams={listParams}
         />
       )}
     </div>

@@ -134,6 +134,12 @@ function NoteConfirmModal({
   );
 }
 
+/** "8:5" / "8:5:3" -> "08:05:00" / "08:05:03" (detik dipertahankan) */
+const normalizeJam = (jam: string): string => {
+  const [h = '0', m = '0', s = '0'] = String(jam).split(':');
+  return [h, m, s].map((v) => v.padStart(2, '0')).join(':');
+};
+
 function TableAbsenMentah() {
   const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(false);
@@ -254,6 +260,14 @@ function TableAbsenMentah() {
       alert('Pilih tipe check');
       return;
     }
+    const jamBaru = normalizeJam(hoursNewEdit);
+    const waktuBerubah =
+      tglNewEdit !== editAwal?.date || jamBaru !== editAwal?.jam;
+    const tipeBerubah = typeCheckEdit !== editAwal?.type;
+    if (!waktuBerubah && !tipeBerubah) {
+      alert('Tidak ada data yang diubah');
+      return;
+    }
     openPending({
       action: 'update',
       summary: [
@@ -264,7 +278,7 @@ function TableAbsenMentah() {
         },
         {
           label: 'Data baru',
-          value: `${tglNewEdit} ${hoursNewEdit} (${
+          value: `${tglNewEdit} ${jamBaru} (${
             CHECKTYPE_LABEL[String(typeCheckEdit)]
           })`,
         },
@@ -273,9 +287,9 @@ function TableAbsenMentah() {
         id_karyawan: data.userid,
         // checktime persis dari GET, jangan diubah formatnya
         checktime: data.checkTime,
-        date: tglNewEdit,
-        jam: hoursNewEdit,
-        type_check: String(typeCheckEdit),
+        // Hanya kirim yang berubah supaya jam asli (beserta detik) tetap
+        ...(waktuBerubah ? { date: tglNewEdit, jam: jamBaru } : {}),
+        ...(tipeBerubah ? { type_check: String(typeCheckEdit) } : {}),
       },
       onSuccess: () => closeEdit(index),
     });
@@ -284,7 +298,10 @@ function TableAbsenMentah() {
   const [typeCheckEdit, setTypeCheckEdit] = useState<any>(null);
 
   const [showEdit, setShowEdit] = useState<any>([]);
+  // Nilai awal form edit, untuk mengirim hanya bagian yang berubah
+  const [editAwal, setEditAwal] = useState<any>(null);
   const openEdit = (i: any, date: any, hour: any, checkType: string) => {
+    setEditAwal({ date, jam: hour, type: checkType === 'Masuk' ? 0 : 1 });
     const onchangeVal = [...showEdit];
     onchangeVal[i] = true; // Show popup for the selected index
     // Set based on actual data from API
@@ -656,11 +673,7 @@ function TableAbsenMentah() {
                       '0',
                     )}-${day2.padStart(2, '0')}`;
 
-                    const [hours, minutes] = rawTime.split(':');
-                    const formattedTime = `${hours.padStart(
-                      2,
-                      '0',
-                    )}:${minutes.padStart(2, '0')}`;
+                    const formattedTime = normalizeJam(rawTime);
 
                     const date = formattedDate2;
                     const time = formattedTime;
@@ -776,6 +789,7 @@ function TableAbsenMentah() {
                                   </label>
                                   <input
                                     type="time"
+                                    step={1}
                                     className="px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
                                     defaultValue={hoursNewEdit}
                                     onChange={(e) =>

@@ -2,6 +2,11 @@ import axios from 'axios';
 import React, { useEffect, useState } from 'react';
 import convertTimeStampToDate from '../../../../utils/convertDate';
 import formatInteger from '../../../../utils/formaterInteger';
+import { ZoomControls } from './payrollMingguanShared';
+import {
+  BulananSummaryCards,
+  computeBulananSummary,
+} from '../PayrollBulanan/payrollBulananShared';
 
 // ─── Icons ─────────────────────────────────────────────────────────────────────
 const IconCalendar = () => (
@@ -380,6 +385,8 @@ function PeriodDetailModal({
   onClose,
   onApprove,
 }: PeriodDetailModalProps) {
+  const [zoom, setZoom] = useState(1);
+  const [showSummary, setShowSummary] = useState(true);
   const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
   const [search, setSearch] = useState('');
   const isIncomingApproved =
@@ -392,6 +399,7 @@ function PeriodDetailModal({
     const q = search.toLowerCase();
     return name.includes(q) || nik.includes(q);
   });
+  const summary = computeBulananSummary(filtered);
 
   return (
     <>
@@ -400,7 +408,7 @@ function PeriodDetailModal({
           className="absolute inset-0 bg-black/40 backdrop-blur-sm"
           onClick={onClose}
         />
-        <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-4xl mx-4 max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-6xl mx-4 max-h-[94vh] flex flex-col overflow-hidden">
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-slate-200 flex-shrink-0">
             <div className="flex items-center gap-3">
@@ -444,8 +452,9 @@ function PeriodDetailModal({
           </div>
 
           {/* Search */}
-          <div className="px-6 py-3 border-b border-slate-100 flex-shrink-0 bg-slate-50">
-            <div className="relative max-w-sm">
+          <div className="px-6 py-3 border-b border-slate-100 flex-shrink-0 bg-slate-50 max-h-[45vh] overflow-y-auto space-y-2">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="relative max-w-sm flex-1 min-w-[220px]">
               <svg
                 width="14"
                 height="14"
@@ -466,11 +475,31 @@ function PeriodDetailModal({
                 className="pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl bg-white w-full focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSummary(!showSummary)}
+                className={`text-xs font-semibold px-3 py-2 rounded-xl border transition-all ${
+                  showSummary
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-blue-400'
+                }`}
+              >
+                {showSummary ? 'Sembunyikan Ringkasan' : 'Tampilkan Ringkasan'}
+              </button>
+              <span className="text-xs text-slate-500 font-semibold">Zoom</span>
+              <ZoomControls zoom={zoom} setZoom={setZoom} />
+            </div>
+            </div>
+            {showSummary && <BulananSummaryCards summary={summary} />}
           </div>
 
           {/* Employee table */}
-          <div className="overflow-y-auto flex-1">
-            <table className="w-full text-sm">
+          <div className="overflow-auto flex-1 min-h-[200px]">
+            <table
+              className="w-full text-sm"
+              style={{ zoom } as React.CSSProperties}
+            >
               <thead className="bg-slate-50 border-b border-slate-200 sticky top-0">
                 <tr>
                   {[

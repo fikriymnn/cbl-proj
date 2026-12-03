@@ -61,7 +61,7 @@ export function fmtLabel(raw: string): string {
   if (!raw) return '';
   if (LABEL_MAP[raw]) return LABEL_MAP[raw];
   return raw
-    .replace(/([A-Z])/g, ' $1')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/^./, (c) => c.toUpperCase())
     .trim();
 }
@@ -222,7 +222,7 @@ export function PayrollSummaryCards({ summary }: { summary: PayrollSummary }) {
   );
 }
 
-function SummaryBreakdown({
+export function SummaryBreakdown({
   title,
   color,
   labels,
@@ -315,7 +315,7 @@ export function ZoomControls({
 }
 
 // ─── Export Excel detail payroll satu periode ─────────────────────────────────
-const fmtTanggal = (val: any): string => {
+export const fmtTanggal = (val: any): string => {
   if (!val) return '';
   const d = new Date(val);
   if (isNaN(d.getTime())) return String(val);
@@ -326,13 +326,13 @@ const fmtTanggal = (val: any): string => {
   });
 };
 
-const isoDate = (val: any): string => {
+export const isoDate = (val: any): string => {
   const d = new Date(val);
   if (isNaN(d.getTime())) return '';
   return d.toISOString().slice(0, 10);
 };
 
-const STATUS_LABEL: Record<string, string> = {
+export const STATUS_LABEL: Record<string, string> = {
   draft: 'Draft',
   rejected: 'Ditolak',
   'incoming approved': 'Menunggu Approval',
@@ -341,12 +341,13 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /** Set format angka ribuan untuk sel numerik di range kolom tertentu. */
-function applyNumberFormat(ws: XLSX.WorkSheet, fromRow: number) {
+export function applyNumberFormat(ws: XLSX.WorkSheet, fromRow: number) {
   const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
   for (let r = fromRow; r <= range.e.r; r++) {
     for (let c = range.s.c; c <= range.e.c; c++) {
       const cell = ws[XLSX.utils.encode_cell({ r, c })];
-      if (cell && cell.t === 'n') cell.z = '#,##0';
+      if (cell && cell.t === 'n')
+        cell.z = Number.isInteger(cell.v) ? '#,##0' : '#,##0.##';
     }
   }
 }
