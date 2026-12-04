@@ -6,6 +6,7 @@ import { ZoomControls } from './payrollMingguanShared';
 import {
   BulananSummaryCards,
   computeBulananSummary,
+  totalPeriodeBulanan,
 } from '../PayrollBulanan/payrollBulananShared';
 
 // ─── Icons ─────────────────────────────────────────────────────────────────────
@@ -428,7 +429,7 @@ function PeriodDetailModal({
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {employees.length} karyawan · Total Rp{' '}
-                  {formatInteger(periode.total)}
+                  {formatInteger(totalPeriodeBulanan(periode))}
                 </p>
               </div>
             </div>
@@ -597,7 +598,7 @@ function PeriodDetailModal({
             <div className="flex items-center gap-4">
               <span className="text-xs text-slate-500">Total Keseluruhan</span>
               <span className="font-bold text-slate-800">
-                Rp {formatInteger(periode.total)}
+                Rp {formatInteger(totalPeriodeBulanan(periode))}
               </span>
             </div>
           </div>
@@ -749,7 +750,7 @@ function ApprovePayrollBulanan() {
                       <div className="text-right flex-shrink-0">
                         <div className="text-xs text-slate-400">Total Gaji</div>
                         <div className="font-bold text-slate-800">
-                          Rp {formatInteger(periode.total)}
+                          Rp {formatInteger(totalPeriodeBulanan(periode))}
                         </div>
                       </div>
 
