@@ -12,7 +12,13 @@ import {
   LineChart,
   Line,
 } from 'recharts';
+import * as XLSX from 'xlsx';
 import MonthlyCharts from './MonthlyCharts';
+import {
+  EMPTY_LEMBUR_SPL,
+  LemburSplSummary,
+  hitungLemburSpl,
+} from '../../../../utils/hr/lemburSpl';
 
 // Configure axios defaults
 axios.defaults.withCredentials = true;
@@ -36,6 +42,7 @@ function AttendanceRecapChart() {
     nama_department: string;
   }
   const [department, setDepartment] = useState<Department[]>([]);
+  const [masterShift, setMasterShift] = useState<any[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<{
     monthYear: string;
     field: keyof MonthlyChartData;
@@ -70,7 +77,21 @@ function AttendanceRecapChart() {
 
   useEffect(() => {
     getDepartment();
+    getMasterShift();
   }, []);
+
+  // Master shift dipakai untuk menghitung jam lembur tanpa SPL
+  async function getMasterShift() {
+    try {
+      const res = await axios.get(
+        `${import.meta.env.VITE_API_LINK}/master/shift`,
+        { withCredentials: true },
+      );
+      setMasterShift(res.data?.data || []);
+    } catch (error) {
+      console.log(error);
+    }
+  }
 
   useEffect(() => {
     if (isMonthlyView && monthlyData.length > 0) {
@@ -551,6 +572,66 @@ function AttendanceRecapChart() {
     idDepartment,
     department,
   ]);
+  // Lembur tanpa SPL per karyawan, dihitung dari record absensi + master shift
+  const lemburSplMap = useMemo(() => {
+    const map = new Map<Employee, LemburSplSummary>();
+    displayData.forEach((emp) =>
+      map.set(emp, hitungLemburSpl(emp.absensi, masterShift)),
+    );
+    return map;
+  }, [displayData, masterShift]);
+  const getLemburSpl = (emp: Employee) =>
+    lemburSplMap.get(emp) ?? EMPTY_LEMBUR_SPL;
+
+  const totalTanpaSpl = displayData.reduce(
+    (acc, emp) => {
+      const r = getLemburSpl(emp);
+      acc.jam += r.lemburTanpaSPLJam + r.lemburLiburTanpaSPLJam;
+      acc.hari += r.lemburTanpaSPL + r.lemburLiburTanpaSPL;
+      return acc;
+    },
+    { jam: 0, hari: 0 },
+  );
+
+  // ─── Export Excel (mengikuti data yang sedang tampil) ───────────────────────
+  const handleExportExcel = () => {
+    if (displayData.length === 0) return;
+    const rows = displayData.map((emp, i) => {
+      const spl = getLemburSpl(emp);
+      const biasa = emp.jam_lembur_biasa || 0;
+      const libur = emp.jam_lembur_libur || 0;
+      return {
+        No: i + 1,
+        NIK: emp.nik,
+        'Nama Karyawan': emp.nama_karyawan,
+        Department: emp.department,
+        Divisi: emp.divisi,
+        'Hari Masuk': emp.absensi?.length || 0,
+        'Lembur Biasa (Jam)': biasa,
+        'Lembur Libur (Jam)': libur,
+        'Total Jam Lembur': biasa + libur,
+        'Lembur Tanpa SPL (Jam)': spl.lemburTanpaSPLJam,
+        'Lembur Tanpa SPL (Hari)': spl.lemburTanpaSPL,
+        'Lembur Libur Tanpa SPL (Jam)': spl.lemburLiburTanpaSPLJam,
+        'Lembur Libur Tanpa SPL (Hari)': spl.lemburLiburTanpaSPL,
+        'Cuti Tahunan (Hari)': emp.jumlah_hari_cuti_tahunan || 0,
+        'Cuti Khusus (Hari)': emp.jumlah_hari_cuti_khusus || 0,
+        'Izin (Hari)': emp.jumlah_hari_izin || 0,
+        'Sakit (Hari)': emp.jumlah_hari_sakit || 0,
+        'Mangkir (Hari)': emp.jumlah_hari_mangkir || 0,
+        'Terlambat (Hari)': emp.jumlah_hari_terlambat || 0,
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = Object.keys(rows[0]).map((k) => ({
+      wch: k === 'Nama Karyawan' ? 28 : Math.max(10, k.length + 2),
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Rekap Absensi');
+    XLSX.writeFile(wb, `Rekap_Absensi_${dateFrom}_${dateTo}.xlsx`);
+  };
+
   // Calculate summary statistics based on display data
   const summaryStats = {
     totalKaryawan: displayData.length,
@@ -784,6 +865,18 @@ function AttendanceRecapChart() {
               </p>
             </div>
 
+            <div className="bg-white p-4 rounded-lg shadow-md border-l-4 border-teal-500">
+              <h3 className="text-sm font-medium text-gray-600">
+                Lembur Tanpa SPL
+              </h3>
+              <p className="text-2xl font-bold text-teal-600">
+                {totalTanpaSpl.jam.toFixed(1)}{' '}
+                <span className="text-sm font-medium text-gray-500">
+                  jam · {totalTanpaSpl.hari} hari
+                </span>
+              </p>
+            </div>
+
             <div className="bg-white p-4 rounded-lg shadow-md border-l-4 border-indigo-500">
               <h3 className="text-sm font-medium text-gray-600">
                 Total Hari Cuti Tahunan
@@ -920,6 +1013,14 @@ function AttendanceRecapChart() {
       {/* Detail Table */}
       <div className="bg-white rounded-lg shadow-md">
         <div className="p-6 border-b">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={displayData.length === 0}
+            className="float-right ml-4 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white px-4 py-2 rounded-lg text-sm transition-colors"
+          >
+            Export Excel
+          </button>
           <h3 className="text-lg font-semibold text-gray-800">
             Detail Karyawan
             {(() => {
@@ -1111,6 +1212,9 @@ function AttendanceRecapChart() {
                   Detail Lembur
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Lembur Tanpa SPL
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Cuti
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -1176,6 +1280,29 @@ function AttendanceRecapChart() {
                           </span>
                         )}
                       </div>
+                    </td>
+                    <td className="px-6 py-4 text-sm text-gray-900">
+                      {(() => {
+                        const spl = getLemburSpl(employee);
+                        if (!spl.lemburTanpaSPL && !spl.lemburLiburTanpaSPL)
+                          return <span className="text-gray-400">-</span>;
+                        return (
+                          <div className="flex flex-wrap gap-1">
+                            {spl.lemburTanpaSPL > 0 && (
+                              <span className="bg-teal-100 text-teal-800 px-2 py-1 rounded-full text-xs whitespace-nowrap">
+                                Biasa: {spl.lemburTanpaSPLJam.toFixed(1)} jam,{' '}
+                                {spl.lemburTanpaSPL} hari
+                              </span>
+                            )}
+                            {spl.lemburLiburTanpaSPL > 0 && (
+                              <span className="bg-cyan-100 text-cyan-800 px-2 py-1 rounded-full text-xs whitespace-nowrap">
+                                Libur: {spl.lemburLiburTanpaSPLJam.toFixed(1)}{' '}
+                                jam, {spl.lemburLiburTanpaSPL} hari
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                       <div className="flex flex-wrap gap-1">

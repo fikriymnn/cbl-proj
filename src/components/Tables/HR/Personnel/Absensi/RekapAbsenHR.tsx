@@ -6,19 +6,7 @@ import convertTimeStampToDate from '../../../../../utils/convertDate';
 import ExcelExportRekapAbsen from './ExcelExportRekapAbsen';
 import Select from 'react-select';
 
-// ===== Helper di luar komponen =====
-const normalize = (val: any) => (val ?? '').toString().trim().toLowerCase();
-
-// "17:00" / "17:00:00" / "4:8:26" (tanpa leading zero) -> menit
-const timeToMinutes = (t: any): number | null => {
-  if (!t || t === '0' || t === '-') return null;
-  const m = t.toString().match(/(\d{1,2}):(\d{1,2})/);
-  if (!m) return null;
-  const jam = parseInt(m[1], 10);
-  const menit = parseInt(m[2], 10);
-  if (jam > 23 || menit > 59) return null;
-  return jam * 60 + menit;
-};
+import { hitungLemburSpl, normalize } from '../../../../../utils/hr/lemburSpl';
 
 function RekapAbsenHR() {
   const [isLoading, setIsLoading] = useState(false);
@@ -116,93 +104,16 @@ function RekapAbsenHR() {
     }
   }
 
-  // Jam lembur tanpa SPL = jam_keluar pegawai - shift keluar terdekat (master shift)
-  const hitungJamLemburTanpaSPL = (record: any): number => {
-    const keluar = timeToMinutes(record.jam_keluar);
-    if (keluar === null) return 0;
-
-    const hari = normalize(record.hari);
-    const jenisHari = normalize(record.jenis_hari_masuk);
-    const findRow = (nama: string) =>
-      masterShift.find((s: any) => normalize(s.hari) === nama);
-
-    // Libur (termasuk Minggu & tanggal merah) -> baris "Libur"
-    // Hari biasa -> baris sesuai hari, fallback ke "Libur" kalau tidak ketemu (mis. Minggu)
-    const row =
-      jenisHari === 'libur'
-        ? findRow('libur') || findRow(hari)
-        : findRow(hari) || findRow('libur');
-    if (!row) return 0;
-
-    const shiftKeluar = [row.shift_1_keluar, row.shift_2_keluar]
-      .map(timeToMinutes)
-      .filter((v): v is number => v !== null);
-    if (shiftKeluar.length === 0) return 0;
-
-    // shift keluar terdekat dari jam keluar pegawai (aman untuk lewat tengah malam)
-    let bestDiff: number | null = null;
-    shiftKeluar.forEach((sk) => {
-      let diff = keluar - sk;
-      if (diff < -720) diff += 1440;
-      if (diff > 720) diff -= 1440;
-      if (bestDiff === null || Math.abs(diff) < Math.abs(bestDiff)) {
-        bestDiff = diff;
-      }
-    });
-
-    // Minimal 30 menit baru dihitung lembur (khusus lembur tanpa SPL)
-    if (bestDiff === null || bestDiff < 30) return 0;
-
-    // Bulatkan per record ke kelipatan 30 menit (0.5 jam), dibulatkan ke atas
-    // contoh: 29 mnt -> 0, 30 mnt -> 0.5, 31 mnt -> 1.0, 61 mnt -> 1.5
-    return Math.ceil(bestDiff / 30) * 0.5;
-  };
-
+  // Lembur dengan/tanpa SPL (logika di utils/hr/lemburSpl)
   const calculateOvertimeHours = (absensiData: any[]) => {
-    let lemburDenganSPL = 0;
-    let lemburLiburDenganSPL = 0;
-    let lemburTanpaSPL = 0; // jumlah hari
-    let lemburLiburTanpaSPL = 0; // jumlah hari
-    let lemburTanpaSPLJam = 0; // jumlah jam
-    let lemburLiburTanpaSPLJam = 0; // jumlah jam
-
-    absensiData?.forEach((record: any) => {
-      const jamLembur = parseFloat(record.jam_lembur || 0);
-      const statusLembur = normalize(record.status_lembur);
-      const statusSPL = normalize(record.status_lembur_spl);
-      const jenisHari = normalize(record.jenis_hari_masuk);
-
-      // ===== TANPA SPL (hari + jam dari master shift) =====
-      if (statusSPL === 'tidak dengan spl') {
-        const jam = hitungJamLemburTanpaSPL(record);
-        // Jam 0 tidak dihitung sebagai hari lembur
-        if (jam <= 0) return;
-        if (jenisHari === 'biasa') {
-          lemburTanpaSPL += 1;
-          lemburTanpaSPLJam += jam;
-        } else if (jenisHari === 'libur') {
-          lemburLiburTanpaSPL += 1;
-          lemburLiburTanpaSPLJam += jam;
-        }
-      }
-
-      // ===== DENGAN SPL (hitung jam berdasarkan status_lembur) =====
-      if (statusSPL === 'dengan spl') {
-        if (statusLembur === 'lembur') {
-          lemburDenganSPL += jamLembur;
-        } else if (statusLembur === 'lembur libur') {
-          lemburLiburDenganSPL += jamLembur;
-        }
-      }
-    });
-
+    const r = hitungLemburSpl(absensiData, masterShift);
     return {
-      lemburDenganSPL: lemburDenganSPL.toFixed(1),
-      lemburTanpaSPL: lemburTanpaSPL.toFixed(0),
-      lemburLiburDenganSPL: lemburLiburDenganSPL.toFixed(1),
-      lemburLiburTanpaSPL: lemburLiburTanpaSPL.toFixed(0),
-      lemburTanpaSPLJam: lemburTanpaSPLJam.toFixed(1),
-      lemburLiburTanpaSPLJam: lemburLiburTanpaSPLJam.toFixed(1),
+      lemburDenganSPL: r.lemburDenganSPL.toFixed(1),
+      lemburTanpaSPL: r.lemburTanpaSPL.toFixed(0),
+      lemburLiburDenganSPL: r.lemburLiburDenganSPL.toFixed(1),
+      lemburLiburTanpaSPL: r.lemburLiburTanpaSPL.toFixed(0),
+      lemburTanpaSPLJam: r.lemburTanpaSPLJam.toFixed(1),
+      lemburLiburTanpaSPLJam: r.lemburLiburTanpaSPLJam.toFixed(1),
     };
   };
 
