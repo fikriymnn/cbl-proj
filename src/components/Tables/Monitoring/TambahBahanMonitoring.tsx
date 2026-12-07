@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import Loading from '../../Loading';
 import Select from 'react-select';
+import RekapTambahBahan from './RekapTambahBahan';
 
 // ─── Types & Constants ────────────────────────────────────────────────────────
 
 type TabType = 'pemakaian' | 'persiapan';
+type MainTab = TabType | 'rekap';
 
 const API = import.meta.env.VITE_API_LINK;
 const API_P1 = import.meta.env.VITE_API_LINK_P1;
@@ -170,6 +172,14 @@ function getDefects(row: any, type: TabType): any[] {
 function defectQty(d: any) {
   return (d.qty_tambah_bahan_druk ?? 0) + (d.qty_tambah_bahan_lp ?? 0);
 }
+// qty_pcs = qty druk × isi mounting terpilih. Tanpa mounting terpilih → '-'
+function fmtPcs(qtyPcs: number | null | undefined, isiMounting: any) {
+  if (!Number(isiMounting)) return '-';
+  return fmtQty(qtyPcs ?? 0);
+}
+const NO_MOUNTING_TITLE =
+  'JO belum punya mounting terpilih, pcs tidak bisa dihitung';
+
 function toTime(iso: string | null | undefined) {
   if (!iso) return null;
   const t = new Date(iso).getTime();
@@ -217,7 +227,10 @@ const SORT_VALUE: Record<
   nama_kertas: (r) => r.nama_kertas ?? null,
   qty_request: (r) => r.qty_tambah_bahan_druk ?? null,
   qty_pakai: (r) => r.qty_pakai_tambah_bahan_druk ?? null,
-  defect: (r, t) => getDefects(r, t).reduce((sum, d) => sum + defectQty(d), 0),
+  defect: (r, t) =>
+    t === 'pemakaian'
+      ? getDefects(r, t).reduce((sum, d) => sum + (d.qty_pcs ?? 0), 0)
+      : getDefects(r, t).reduce((sum, d) => sum + defectQty(d), 0),
   tgl_request: (r) => toTime(r.tgl_request),
   tgl_qc: (r) => toTime(r.tgl_qc),
   tgl_gudang: (r) => toTime(r.tgl_gudang),
@@ -526,6 +539,24 @@ function DetailModal({
                   {fmtQty(row.qty_tambah_bahan_lp)}
                 </p>
               </div>
+              {type === 'pemakaian' && (
+                <>
+                  <div className="bg-white rounded-lg border border-sky-200 px-3 py-2">
+                    <p className="text-gray-400 mb-0.5">Isi Mounting</p>
+                    <p className="font-bold text-gray-700">
+                      {Number(row.isi_mounting)
+                        ? fmtQty(row.isi_mounting)
+                        : '-'}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-lg border border-sky-200 px-3 py-2">
+                    <p className="text-gray-400 mb-0.5">Request Pcs</p>
+                    <p className="font-bold text-violet-600">
+                      {fmtPcs(row.qty_pcs, row.isi_mounting)}
+                    </p>
+                  </div>
+                </>
+              )}
               {type === 'persiapan' && (
                 <>
                   <div className="bg-white rounded-lg border border-sky-200 px-3 py-2">
@@ -543,6 +574,11 @@ function DetailModal({
                 </>
               )}
             </div>
+            {type === 'pemakaian' && !Number(row.isi_mounting) && (
+              <p className="text-[11px] text-amber-700 mt-2">
+                JO belum punya mounting terpilih, qty pcs belum bisa dihitung.
+              </p>
+            )}
           </div>
 
           {/* Legend */}
@@ -728,6 +764,14 @@ function DetailModal({
                             {matched ? 'Sama' : 'Beda'}
                           </span>
                         </div>
+                        {type === 'pemakaian' && (
+                          <div>
+                            <p className="text-gray-400 mb-0.5">Qty Pcs</p>
+                            <p className="font-bold text-violet-700">
+                              {fmtPcs(d.qty_pcs, row.isi_mounting)}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -872,7 +916,13 @@ function TambahBahanPanel({ type }: { type: TabType }) {
   const topDefects = useMemo(() => {
     const map = new Map<
       string,
-      { kode: string; deskripsi: string; druk: number; lp: number }
+      {
+        kode: string;
+        deskripsi: string;
+        druk: number;
+        lp: number;
+        pcs: number;
+      }
     >();
     rows.forEach((row) =>
       getDefects(row, type).forEach((d) => {
@@ -882,16 +932,24 @@ function TambahBahanPanel({ type }: { type: TabType }) {
           deskripsi: d.deskripsi ?? '',
           druk: 0,
           lp: 0,
+          pcs: 0,
         };
         cur.druk += d.qty_tambah_bahan_druk ?? 0;
         cur.lp += d.qty_tambah_bahan_lp ?? 0;
+        cur.pcs += d.qty_pcs ?? 0;
         map.set(key, cur);
       }),
     );
-    return [...map.values()]
-      .map((x) => ({ ...x, total: x.druk + x.lp }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 5);
+    return (
+      [...map.values()]
+        // Pemakaian: total = pcs (druk × isi mounting); persiapan tetap druk + lp
+        .map((x) => ({
+          ...x,
+          total: type === 'pemakaian' ? x.pcs : x.druk + x.lp,
+        }))
+        .sort((a, b) => b.total - a.total)
+        .slice(0, 5)
+    );
   }, [rows, type]);
 
   const setDate = (key: string, field: 'start' | 'end', value: string) => {
@@ -1097,7 +1155,9 @@ function TambahBahanPanel({ type }: { type: TabType }) {
                 <th className="p-2 sm:p-3">Deskripsi</th>
                 <th className="p-2 sm:p-3 text-right">Qty Druk</th>
                 <th className="p-2 sm:p-3 text-right">Qty LP</th>
-                <th className="p-2 sm:p-3 text-right">Total Defect</th>
+                <th className="p-2 sm:p-3 text-right">
+                  {type === 'pemakaian' ? 'Total Pcs' : 'Total Defect'}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -1276,6 +1336,18 @@ function TambahBahanPanel({ type }: { type: TabType }) {
                         <div className="text-[10px] text-gray-500">
                           LP: {fmtQty(row.qty_tambah_bahan_lp)}
                         </div>
+                        {type === 'pemakaian' && (
+                          <div
+                            className="text-[10px] font-semibold text-violet-700"
+                            title={
+                              Number(row.isi_mounting)
+                                ? `Isi mounting: ${row.isi_mounting}`
+                                : NO_MOUNTING_TITLE
+                            }
+                          >
+                            Pcs: {fmtPcs(row.qty_pcs, row.isi_mounting)}
+                          </div>
+                        )}
                       </td>
                       {type === 'persiapan' && (
                         <td className="p-2 sm:p-3 text-xs whitespace-nowrap">
@@ -1311,6 +1383,11 @@ function TambahBahanPanel({ type }: { type: TabType }) {
                                 <span className="text-[10px] text-red-600 font-semibold whitespace-nowrap">
                                   D: {fmtQty(d.qty_tambah_bahan_druk)} · LP:{' '}
                                   {fmtQty(d.qty_tambah_bahan_lp)}
+                                  {type === 'pemakaian' &&
+                                    ` · Pcs: ${fmtPcs(
+                                      d.qty_pcs,
+                                      row.isi_mounting,
+                                    )}`}
                                 </span>
                               </div>
                             ))}
@@ -1359,11 +1436,14 @@ function TambahBahanPanel({ type }: { type: TabType }) {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 function TambahBahanMonitoring() {
-  const [tab, setTab] = useState<TabType>('pemakaian');
+  const [tab, setTab] = useState<MainTab>('pemakaian');
+  // detail dari tab Rekap (pakai modal detail pemakaian)
+  const [rekapDetailId, setRekapDetailId] = useState<number | null>(null);
 
-  const tabs: { key: TabType; label: string }[] = [
+  const tabs: { key: MainTab; label: string }[] = [
     { key: 'pemakaian', label: 'Pemakaian' },
     // { key: 'persiapan', label: 'Persiapan' },
+    { key: 'rekap', label: 'Rekap' },
   ];
 
   return (
@@ -1405,7 +1485,20 @@ function TambahBahanMonitoring() {
       </div>
 
       {/* key={tab} → state filter/sort dipisah dan di-reset per tab */}
-      <TambahBahanPanel key={tab} type={tab} />
+      {tab === 'rekap' ? (
+        <>
+          <RekapTambahBahan onOpenDetail={setRekapDetailId} />
+          {rekapDetailId != null && (
+            <DetailModal
+              id={rekapDetailId}
+              type="pemakaian"
+              onClose={() => setRekapDetailId(null)}
+            />
+          )}
+        </>
+      ) : (
+        <TambahBahanPanel key={tab} type={tab} />
+      )}
     </main>
   );
 }
