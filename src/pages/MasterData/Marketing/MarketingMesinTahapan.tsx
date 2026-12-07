@@ -8,7 +8,28 @@ interface MesinTahapan {
   kode_mesin?: string;
   nama_mesin: string;
   type_kapasitas: 'druk' | 'pcs' | 'lp';
+  /** mesin maintenance yang umur sparepart-nya dikurangi saat finish LKH */
+  id_mesin_mtc?: number | null;
+  mesin_mtc?: { id: number; nama_mesin: string; kode_mesin?: string } | null;
 }
+
+interface MesinMtc {
+  id: number;
+  nama_mesin: string;
+  kode_mesin?: string;
+}
+
+const EMPTY_FORM: Omit<MesinTahapan, 'id'> = {
+  kode_mesin: '',
+  nama_mesin: '',
+  type_kapasitas: 'druk',
+  id_mesin_mtc: null,
+};
+
+const apiError = (error: any) =>
+  error?.response?.data?.msg ??
+  error?.response?.data?.message ??
+  'Terjadi kesalahan.';
 
 type ModalType = 'mesinTahapan' | null;
 
@@ -20,13 +41,10 @@ function MasterMesinTahapan() {
   });
 
   // Form states
-  const [mesinTahapanForm, setMesinTahapanForm] = useState<
-    Omit<MesinTahapan, 'id'>
-  >({
-    kode_mesin: '',
-    nama_mesin: '',
-    type_kapasitas: 'druk',
-  });
+  const [mesinTahapanForm, setMesinTahapanForm] =
+    useState<Omit<MesinTahapan, 'id'>>(EMPTY_FORM);
+  const [mesinMtcList, setMesinMtcList] = useState<MesinMtc[]>([]);
+  const [formError, setFormError] = useState('');
 
   const [searches, setSearches] = useState({
     mesinTahapan: '',
@@ -39,6 +57,20 @@ function MasterMesinTahapan() {
   useEffect(() => {
     getMesinTahapanList();
   }, [page]);
+
+  // Daftar mesin maintenance untuk pemetaan (response: array langsung)
+  useEffect(() => {
+    axios
+      .get(`${import.meta.env.VITE_API_LINK}/master/mesin`, {
+        withCredentials: true,
+      })
+      .then((res) =>
+        setMesinMtcList(
+          Array.isArray(res.data) ? res.data : res.data?.data ?? [],
+        ),
+      )
+      .catch((error) => console.log(error));
+  }, []);
 
   // Fetch mesin tahapan
   async function getMesinTahapanList() {
@@ -82,6 +114,7 @@ function MasterMesinTahapan() {
         kode_mesin: item.kode_mesin || '',
         nama_mesin: item.nama_mesin || '',
         type_kapasitas: item.type_kapasitas || 'druk',
+        id_mesin_mtc: item.id_mesin_mtc ?? null,
       });
     } else {
       setEditingId(null);
@@ -96,11 +129,8 @@ function MasterMesinTahapan() {
   };
 
   const resetForms = () => {
-    setMesinTahapanForm({
-      kode_mesin: '',
-      nama_mesin: '',
-      type_kapasitas: 'druk',
-    });
+    setMesinTahapanForm(EMPTY_FORM);
+    setFormError('');
   };
 
   async function createMesinTahapan(data: Omit<MesinTahapan, 'id'>) {
@@ -117,6 +147,7 @@ function MasterMesinTahapan() {
       return res.data;
     } catch (error: any) {
       console.log(error);
+      setFormError(apiError(error));
     } finally {
       setLoading(false);
     }
@@ -136,6 +167,7 @@ function MasterMesinTahapan() {
       return res.data;
     } catch (error: any) {
       console.log(error);
+      setFormError(apiError(error));
     } finally {
       setLoading(false);
     }
@@ -156,6 +188,7 @@ function MasterMesinTahapan() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
     if (editingId) {
       await updateMesinTahapan(editingId, mesinTahapanForm);
     } else {
@@ -250,6 +283,9 @@ function MasterMesinTahapan() {
                   Type Tahapan
                 </th>
                 <th className="px-2 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Mesin Maintenance
+                </th>
+                <th className="px-2 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Actions
                 </th>
               </tr>
@@ -274,6 +310,17 @@ function MasterMesinTahapan() {
                     >
                       {item.type_kapasitas || '-'}
                     </span>
+                  </td>
+                  <td className="px-2 py-2 whitespace-nowrap text-xs">
+                    {item.mesin_mtc ? (
+                      <span className="text-gray-900">
+                        {item.mesin_mtc.nama_mesin}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
+                        Belum dipetakan
+                      </span>
+                    )}
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap text-xs font-medium space-x-1">
                     <button
@@ -379,7 +426,44 @@ function MasterMesinTahapan() {
                       ))}
                     </select>
                   </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700">
+                      Mesin Maintenance (Optional)
+                    </label>
+                    <select
+                      value={mesinTahapanForm.id_mesin_mtc ?? ''}
+                      onChange={(e) =>
+                        setMesinTahapanForm((prev) => ({
+                          ...prev,
+                          id_mesin_mtc: e.target.value
+                            ? Number(e.target.value)
+                            : null,
+                        }))
+                      }
+                      className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+                    >
+                      <option value="">— Tidak dipetakan —</option>
+                      {mesinMtcList.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.nama_mesin}
+                          {m.kode_mesin ? ` (${m.kode_mesin})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Hasil LKH di mesin ini mengurangi umur sparepart mesin
+                      maintenance yang dipilih. Kosongkan untuk mesin seperti
+                      Outsource / Manual.
+                    </p>
+                  </div>
                 </div>
+
+                {formError && (
+                  <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {formError}
+                  </p>
+                )}
 
                 {/* Action Buttons */}
                 <div className="flex justify-end space-x-2 pt-4">

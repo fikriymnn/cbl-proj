@@ -2,6 +2,16 @@ import React, { useEffect, useState } from 'react';
 import DefaultLayout from '../../../layout/DefaultLayout';
 import axios from 'axios';
 import formatInteger from '../../../utils/formaterInteger';
+import HistoriPergantianSparepart from '../../../components/Tables/Maintenance/Sparepart/HistoriPergantianSparepart';
+import LogKurangUmurSparepart from '../../../components/Tables/Maintenance/Sparepart/LogKurangUmurSparepart';
+import { SisaUmurBadge } from '../../../components/Modals/analisisMtc/SparepartBadges';
+
+type TabKey = 'umur' | 'pergantian' | 'log';
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'umur', label: 'Umur Sparepart' },
+  { key: 'pergantian', label: 'Histori Pergantian' },
+  { key: 'log', label: 'Log Kurang Umur' },
+];
 
 function MonitoringSparepart() {
   interface Sparepart {
@@ -21,6 +31,7 @@ function MonitoringSparepart() {
     file?: string; // Added file property
   }
 
+  const [tab, setTab] = useState<TabKey>('umur');
   const [masterSparepart, setMasterSparepart] = useState<Sparepart[] | null>(
     null,
   );
@@ -137,241 +148,267 @@ function MonitoringSparepart() {
           Maintenance &gt; Sparepart &gt; Lifespan
         </h1>
 
-        <div className="w-full py-4 rounded-md bg-white p-5 flex gap-5 shadow-sm">
-          <div className="flex justify-between w-full items-center">
-            <div className="relative w-4/12">
-              <input
-                type="text"
-                placeholder="Cari Barang, Kode, atau Mesin"
-                className="w-full bg-[#D8EAFF] rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                disabled={loading}
-              />
-              <svg
-                className="h-5 w-5 absolute right-3 top-2.5 text-gray-500"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                />
-              </svg>
-            </div>
-            <div className="flex gap-5">
-              <button
-                onClick={() => setShowAddModal(true)}
-                className="px-4 py-2 bg-green-600 text-white font-semibold text-sm rounded-md hover:bg-green-700 transition-colors flex items-center gap-2"
-                disabled={loading}
-              >
-                <svg
-                  className="h-4 w-4"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 4v16m8-8H4"
-                  />
-                </svg>
-                ADD ITEM
-              </button>
-            </div>
-          </div>
+        <div className="mb-4 flex gap-1 border-b border-gray-200">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+                tab === t.key
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
-        <div className="mt-4 overflow-x-auto rounded-md shadow-sm">
-          <table className="min-w-full bg-white border-collapse">
-            <thead>
-              <tr className="bg-gray-100 text-gray-700">
-                <th className="py-3 px-2 text-xs font-semibold text-center w-12">
-                  No
-                </th>
-                <th
-                  className="py-3 px-2 text-xs font-semibold text-left cursor-pointer hover:bg-gray-200"
-                  onClick={() =>
-                    setSortConfig({
-                      key: 'kode',
-                      direction:
-                        sortConfig.direction === 'asc' ? 'desc' : 'asc',
-                    })
-                  }
-                >
-                  <div className="flex items-center">
-                    Kode
-                    {sortConfig.key === 'kode' && (
-                      <span className="ml-1">
-                        {sortConfig.direction === 'asc' ? '▲' : '▼'}
-                      </span>
-                    )}
-                  </div>
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-left">
-                  Nama Barang
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-left">
-                  Mesin
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-left">
-                  Posisi
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-left">
-                  Tgl Pasang
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-left">
-                  Tgl Rusak
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-right">
-                  Umur Ori
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-center">
-                  Grade
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-right">
-                  Umur Aktual
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-right">
-                  Sisa Umur
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-left">
-                  Ket.
-                </th>
-                <th className="py-3 px-2 text-xs font-semibold text-center w-20">
-                  Image
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={13} className="py-4 text-center">
-                    <div className="flex justify-center items-center">
-                      <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                      <span className="ml-2 text-gray-600">
-                        Loading data...
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                <>
-                  {filteredData?.map((data: any, index) => {
-                    // Calculate if the row should be red (sisa_umur <= 10% of actual_umur)
-                    const sisaUmur = parseInt(data.sisa_umur.toString()) || 0;
-                    const actualUmur =
-                      parseInt(data.actual_umur.toString()) || 1; // Prevent division by zero
-                    const isLowLifespan = sisaUmur <= actualUmur * 0.1;
+        {tab === 'pergantian' && <HistoriPergantianSparepart />}
+        {tab === 'log' && <LogKurangUmurSparepart />}
 
-                    return (
-                      <tr
-                        key={index}
-                        className={`border-t hover:bg-gray-50 ${
-                          isLowLifespan
-                            ? 'bg-red-100'
-                            : index % 2 === 0
-                            ? 'bg-white'
-                            : 'bg-gray-50'
-                        }`}
-                      >
-                        <td className="py-2 px-2 text-xs text-center">
-                          {index + 1}
-                        </td>
-                        <td className="py-2 px-2 text-xs font-medium">
-                          {data.kode}
-                        </td>
-                        <td className="py-2 px-2 text-xs">
-                          {data.nama_sparepart}
-                        </td>
-                        <td className="py-2 px-2 text-xs">
-                          {data.mesin.nama_mesin}
-                        </td>
-                        <td className="py-2 px-2 text-xs">
-                          {data.posisi_part}
-                        </td>
-                        <td className="py-2 px-2 text-xs">
-                          {convertDatetimeToDate(data.tgl_pasang)}
-                        </td>
-                        <td className="py-2 px-2 text-xs">
-                          {convertDatetimeToDate(data.tgl_rusak)}
-                        </td>
-                        <td className="py-2 px-2 text-xs text-right">
-                          {formatInteger(data.umur_a)}
-                        </td>
-                        <td className="py-2 px-2 text-xs text-center">
-                          {data.grade_2}
-                        </td>
-                        <td className="py-2 px-2 text-xs text-right">
-                          {formatInteger(data.actual_umur)}
-                        </td>
-                        <td
-                          className={`py-2 px-2 text-xs text-right ${
-                            isLowLifespan ? 'font-bold text-red-700' : ''
-                          }`}
-                        >
-                          {formatInteger(data.sisa_umur)}
-                        </td>
-                        <td className="py-2 px-2 text-xs">{data.keterangan}</td>
-                        <td className="py-2 px-2 text-center">
-                          {data.file ? (
-                            <div className="flex justify-center">
-                              <img
-                                src={`${import.meta.env.VITE_API_LINK}/images/${
-                                  data.file
-                                }`}
-                                alt="Sparepart"
-                                className="w-12 h-12 object-cover rounded border cursor-pointer hover:opacity-80 transition-opacity shadow-sm"
-                                onClick={() =>
-                                  openFullscreen(
-                                    `${import.meta.env.VITE_API_LINK}/images/${
-                                      data.file
-                                    }`,
-                                  )
-                                }
-                                onError={(e) => {
-                                  e.currentTarget.src =
-                                    '/placeholder-image.png'; // You can add a placeholder image
-                                  e.currentTarget.alt = 'Image not found';
-                                  e.currentTarget.className =
-                                    'w-12 h-12 object-cover rounded border bg-gray-100 flex items-center justify-center text-gray-400 text-xs';
-                                }}
-                              />
-                            </div>
-                          ) : (
-                            <div className="w-12 h-12 bg-gray-100 rounded border flex items-center justify-center mx-auto">
-                              <span className="text-gray-400 text-xs">
-                                No Image
-                              </span>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+        {tab === 'umur' && (
+          <>
+            <div className="w-full py-4 rounded-md bg-white p-5 flex gap-5 shadow-sm">
+              <div className="flex justify-between w-full items-center">
+                <div className="relative w-4/12">
+                  <input
+                    type="text"
+                    placeholder="Cari Barang, Kode, atau Mesin"
+                    className="w-full bg-[#D8EAFF] rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    disabled={loading}
+                  />
+                  <svg
+                    className="h-5 w-5 absolute right-3 top-2.5 text-gray-500"
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                    />
+                  </svg>
+                </div>
+                <div className="flex gap-5">
+                  <button
+                    onClick={() => setShowAddModal(true)}
+                    className="px-4 py-2 bg-green-600 text-white font-semibold text-sm rounded-md hover:bg-green-700 transition-colors flex items-center gap-2"
+                    disabled={loading}
+                  >
+                    <svg
+                      className="h-4 w-4"
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M12 4v16m8-8H4"
+                      />
+                    </svg>
+                    ADD ITEM
+                  </button>
+                </div>
+              </div>
+            </div>
 
-                  {(!filteredData || filteredData.length === 0) && (
+            <div className="mt-4 overflow-x-auto rounded-md shadow-sm">
+              <table className="min-w-full bg-white border-collapse">
+                <thead>
+                  <tr className="bg-gray-100 text-gray-700">
+                    <th className="py-3 px-2 text-xs font-semibold text-center w-12">
+                      No
+                    </th>
+                    <th
+                      className="py-3 px-2 text-xs font-semibold text-left cursor-pointer hover:bg-gray-200"
+                      onClick={() =>
+                        setSortConfig({
+                          key: 'kode',
+                          direction:
+                            sortConfig.direction === 'asc' ? 'desc' : 'asc',
+                        })
+                      }
+                    >
+                      <div className="flex items-center">
+                        Kode
+                        {sortConfig.key === 'kode' && (
+                          <span className="ml-1">
+                            {sortConfig.direction === 'asc' ? '▲' : '▼'}
+                          </span>
+                        )}
+                      </div>
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-left">
+                      Nama Barang
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-left">
+                      Mesin
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-left">
+                      Posisi
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-left">
+                      Tgl Pasang
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-left">
+                      Tgl Rusak
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-right">
+                      Umur Ori
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-center">
+                      Grade
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-right">
+                      Umur Aktual
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-right">
+                      Sisa Umur
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-left">
+                      Ket.
+                    </th>
+                    <th className="py-3 px-2 text-xs font-semibold text-center w-20">
+                      Image
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
                     <tr>
-                      <td
-                        colSpan={13}
-                        className="py-4 text-center text-gray-500"
-                      >
-                        No sparepart data found
+                      <td colSpan={13} className="py-4 text-center">
+                        <div className="flex justify-center items-center">
+                          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                          <span className="ml-2 text-gray-600">
+                            Loading data...
+                          </span>
+                        </div>
                       </td>
                     </tr>
+                  ) : (
+                    <>
+                      {filteredData?.map((data: any, index) => {
+                        // Calculate if the row should be red (sisa_umur <= 10% of actual_umur)
+                        const sisaUmur =
+                          parseInt(data.sisa_umur.toString()) || 0;
+                        const actualUmur =
+                          parseInt(data.actual_umur.toString()) || 1; // Prevent division by zero
+                        const isLowLifespan = sisaUmur <= actualUmur * 0.1;
+
+                        return (
+                          <tr
+                            key={index}
+                            className={`border-t hover:bg-gray-50 ${
+                              isLowLifespan
+                                ? 'bg-red-100'
+                                : index % 2 === 0
+                                ? 'bg-white'
+                                : 'bg-gray-50'
+                            }`}
+                          >
+                            <td className="py-2 px-2 text-xs text-center">
+                              {index + 1}
+                            </td>
+                            <td className="py-2 px-2 text-xs font-medium">
+                              {data.kode}
+                            </td>
+                            <td className="py-2 px-2 text-xs">
+                              {data.nama_sparepart}
+                            </td>
+                            <td className="py-2 px-2 text-xs">
+                              {data.mesin.nama_mesin}
+                            </td>
+                            <td className="py-2 px-2 text-xs">
+                              {data.posisi_part}
+                            </td>
+                            <td className="py-2 px-2 text-xs">
+                              {convertDatetimeToDate(data.tgl_pasang)}
+                            </td>
+                            <td className="py-2 px-2 text-xs">
+                              {convertDatetimeToDate(data.tgl_rusak)}
+                            </td>
+                            <td className="py-2 px-2 text-xs text-right">
+                              {formatInteger(data.umur_a)}
+                            </td>
+                            <td className="py-2 px-2 text-xs text-center">
+                              {data.grade_2}
+                            </td>
+                            <td className="py-2 px-2 text-xs text-right">
+                              {formatInteger(data.actual_umur)}
+                            </td>
+                            <td className="py-2 px-2 text-xs text-right">
+                              <SisaUmurBadge
+                                sisa={data.sisa_umur}
+                                actual={data.actual_umur}
+                              />
+                            </td>
+                            <td className="py-2 px-2 text-xs">
+                              {data.keterangan}
+                            </td>
+                            <td className="py-2 px-2 text-center">
+                              {data.file ? (
+                                <div className="flex justify-center">
+                                  <img
+                                    src={`${
+                                      import.meta.env.VITE_API_LINK
+                                    }/images/${data.file}`}
+                                    alt="Sparepart"
+                                    className="w-12 h-12 object-cover rounded border cursor-pointer hover:opacity-80 transition-opacity shadow-sm"
+                                    onClick={() =>
+                                      openFullscreen(
+                                        `${
+                                          import.meta.env.VITE_API_LINK
+                                        }/images/${data.file}`,
+                                      )
+                                    }
+                                    onError={(e) => {
+                                      e.currentTarget.src =
+                                        '/placeholder-image.png'; // You can add a placeholder image
+                                      e.currentTarget.alt = 'Image not found';
+                                      e.currentTarget.className =
+                                        'w-12 h-12 object-cover rounded border bg-gray-100 flex items-center justify-center text-gray-400 text-xs';
+                                    }}
+                                  />
+                                </div>
+                              ) : (
+                                <div className="w-12 h-12 bg-gray-100 rounded border flex items-center justify-center mx-auto">
+                                  <span className="text-gray-400 text-xs">
+                                    No Image
+                                  </span>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                      {(!filteredData || filteredData.length === 0) && (
+                        <tr>
+                          <td
+                            colSpan={13}
+                            className="py-4 text-center text-gray-500"
+                          >
+                            No sparepart data found
+                          </td>
+                        </tr>
+                      )}
+                    </>
                   )}
-                </>
-              )}
-            </tbody>
-          </table>
-        </div>
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
 
         {/* Fullscreen Image Modal */}
         {fullscreenImage && (

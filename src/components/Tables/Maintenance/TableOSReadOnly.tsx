@@ -14,12 +14,13 @@ import ModalMtcLightHeavy from '../../Modals/ModalMtcLightHeavy';
 import ModalSPBService from '../../Modals/ModalNewSPBService';
 import Loading from '../../Loading';
 import convertTimeStampToDateTime from '../../../utils/converDateTime';
-import convertTimeStampToDate from '../../../utils/convertDate';
-import convertDateToTime from '../../../utils/converDateToTime';
-import convertTimeStampToDateOnly from '../../../utils/convertDateOnly';
-import * as XLSX from 'xlsx'; // Add this import at the top
+import {
+  ExportRow,
+  buildOs2ExportRows,
+  buildOs2Filename,
+  writeOs2Excel,
+} from '../../../utils/maintenance/os2Export';
 import ModalFull from '../PPIC/JadwalProduksi/ModalFull';
-import convertTimeStampToAllSecond from '../../../utils/ConverttimestametoAllSecond';
 // import moment from 'moment';
 
 function TableOSReadOnly() {
@@ -279,7 +280,7 @@ function TableOSReadOnly() {
   const [showModal4, setShowModal4] = useState(false);
   const [showModal5, setShowModal5] = useState(false);
   const [showExportPreview, setShowExportPreview] = useState(false);
-  const [previewData, setPreviewData] = useState([]);
+  const [previewData, setPreviewData] = useState<ExportRow[]>([]);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [visibleRows, setVisibleRows] = useState(20);
 
@@ -319,283 +320,7 @@ function TableOSReadOnly() {
         return;
       }
 
-      // Extract all ticket data with their processes flattened
-      let excelData: any = [];
-
-      // Go through each ticket and its associated processes
-      allData.forEach((ticket: any) => {
-        // If there are MTC processes, create a row for each process
-        if (ticket.proses_mtcs && ticket.proses_mtcs.length > 0) {
-          ticket.proses_mtcs.forEach((process: any) => {
-            // Format dates
-            const tglTicket = ticket.createdAt
-              ? convertTimeStampToDateOnly(ticket.createdAt)
-              : '-';
-            const jamTicket = ticket.createdAt
-              ? convertDateToTime(ticket.createdAt)
-              : '-';
-
-            // Calculate times
-            const waktuRespon = calculateResponTime2(
-              process.waktu_selesai_mtc,
-              process.waktu_selesai,
-            );
-
-            const waktuBreakdownMinutes = calculateResponTime2(
-              ticket.createdAt,
-              process.waktu_selesai,
-            );
-
-            const waktuBreakdownMTCMinutes = calculateResponTime2(
-              ticket.waktu_respon_qc,
-              process.waktu_selesai_mtc,
-            );
-
-            const waktuRespon2 =
-              formatMinutesToHoursMinutesSeconds(waktuRespon);
-            const waktuBreakdown = formatMinutesToHoursMinutesSeconds(
-              waktuBreakdownMinutes,
-            );
-            const waktuBreakdownMTC = formatMinutesToHoursMinutesSeconds(
-              waktuBreakdownMTCMinutes,
-            );
-
-            // Gather sparepart information if available
-            let sparepartInfo = '';
-            let sparepartSebelumnya = '';
-            let sparepartBaru = '';
-            let lokasiBaru = '';
-            let lokasiSebelumnya = '';
-            let grade = '';
-
-            if (
-              process.masalah_spareparts &&
-              process.masalah_spareparts.length > 0
-            ) {
-              process.masalah_spareparts.forEach((part: any, idx: any) => {
-                if (idx === 0) {
-                  sparepartSebelumnya = part.nama_sparepart_sebelumnya || '-';
-                  sparepartBaru = part.nama_sparepart_baru || '-';
-                  lokasiBaru = part.lokasi_sparepart_baru || '-';
-                  lokasiSebelumnya = part.lokasi_sparepart_sebelumnya || '-';
-                  grade = `${part.grade_sparepart_sebelumnya || '-'} -> ${
-                    part.grade_sparepart_baru || '-'
-                  }`;
-                  sparepartInfo = `${
-                    part.nama_sparepart_sebelumnya || '-'
-                  } -> ${part.nama_sparepart_baru || '-'}`;
-                } else {
-                  sparepartInfo += `, ${
-                    part.nama_sparepart_sebelumnya || '-'
-                  } -> ${part.nama_sparepart_baru || '-'}`;
-                }
-              });
-            }
-
-            excelData.push({
-              No: excelData.length + 1,
-              // Ticket information
-              'Kode Tiket': ticket.kode_ticket || '-',
-              'Tanggal Tiket': tglTicket,
-              'Jam Tiket': jamTicket,
-              'No Jo': ticket.no_jo || '-',
-              'No SO': ticket.no_so || '-',
-              'No IO': ticket.no_io || '-',
-              Item: ticket.nama_produk || '-',
-              Mesin: ticket.mesin || '-',
-              Proses: ticket.proses || '-',
-              Kendala: `${ticket.kode_lkh || '-'} - ${
-                ticket.nama_kendala || '-'
-              }`,
-              'Jenis Kendala': ticket.jenis_kendala || '-',
-              'Bagian Tiket': ticket.bagian_tiket || '-',
-              Bagian: ticket.bagian || '-',
-              Spek: ticket.spek || '-',
-              Customer: ticket.nama_customer || '-',
-              Operator: ticket.operator || '-',
-              QTY: ticket.qty || '-',
-              'QTY Druk': ticket.qty_druk || '-',
-              'Status Tiket': ticket.status_tiket || '-',
-              'Maksimal Kedatangan Tiket':
-                ticket.maksimal_kedatangan_tiket || '-',
-              'Maksimal Periode Kedatangan':
-                ticket.maksimal_periode_kedatangan_tiket || '-',
-              'Maksimal Waktu Pengerjaan':
-                ticket.maksimal_waktu_pengerjaan || '-',
-              'Kode Analisis (Tiket)': ticket.kode_analisis_mtc || '-',
-              'Nama Analisis (Tiket)': ticket.nama_analisis_mtc || '-',
-              'Jenis Analisis MTC': ticket.jenis_analisis_mtc || '-',
-
-              // Process MTC information
-              'Bagian Mesin': process.bagian_mesin || '-',
-              Unit: process.unit || '-',
-              'Cara Perbaikan': process.cara_perbaikan || '-',
-              'Kode Analisis MTC': process.kode_analisis_mtc || '-',
-              'Nama Analisis MTC': process.nama_analisis_mtc || '-',
-              'Note MTC': process.note_mtc || '-',
-              'Note QC': process.note_qc || '-',
-              'Note Analisis': process.note_analisis || '-',
-              'Skor MTC': process.skor_mtc || '-',
-              'Status Proses': process.status_proses || '-',
-              'Status QC': process.status_qc || '-',
-
-              'Alasan Pending': process.alasan_pending || '-',
-              'Estimasi Pengerjaan': process.estimasi_pengerjaan || '-',
-              'Tanggal MTC': process.tgl_mtc || '-',
-              'Note Request Jadwal': process.note_request_jadwal || '-',
-
-              // Sparepart details
-              'Detail Sparepart': sparepartInfo || '-',
-              'Sparepart Sebelumnya': sparepartSebelumnya || '-',
-              'Sparepart Baru': sparepartBaru || '-',
-              'Lokasi Sebelumnya': lokasiSebelumnya || '-',
-              'Lokasi Baru': lokasiBaru || '-',
-              'Grade Perubahan': grade || '-',
-              'Tanggal Ganti':
-                process.masalah_spareparts &&
-                process.masalah_spareparts.length > 0
-                  ? convertTimeStampToDate(
-                      process.masalah_spareparts[0].tgl_ganti,
-                    )
-                  : '-',
-
-              // User information
-              'Eksekutor Nama': process.user_eksekutor?.nama || '-',
-              'Eksekutor Role': process.user_eksekutor?.role || '-',
-              'Eksekutor Bagian': process.user_eksekutor?.bagian || '-',
-              'Eksekutor Email': process.user_eksekutor?.email || '-',
-              'QC Nama': process.user_qc?.nama || '-',
-              'QC Role': process.user_qc?.role || '-',
-              'QC Bagian': process.user_qc?.bagian || '-',
-              'QC Email': process.user_qc?.email || '-',
-
-              // Timing information
-              'Waktu Respon QC': ticket.waktu_respon_qc
-                ? convertTimeStampToAllSecond(ticket.waktu_respon_qc)
-                : '-',
-              'Waktu Mulai MTC': process.waktu_mulai_mtc
-                ? convertTimeStampToAllSecond(process.waktu_mulai_mtc)
-                : '-',
-              'Waktu Selesai MTC': process.waktu_selesai_mtc
-                ? convertTimeStampToAllSecond(process.waktu_selesai_mtc)
-                : '-',
-              'Waktu Selesai Total': process.waktu_selesai
-                ? convertTimeStampToAllSecond(process.waktu_selesai)
-                : '-',
-              'Waktu Breakdown MTC': waktuBreakdownMTC,
-              'Waktu Respon Total': waktuRespon2,
-              'Waktu Breakdown Total': waktuBreakdown,
-
-              // Add a sortable date field (for internal use)
-              _createdAtTimestamp: ticket.createdAt
-                ? new Date(ticket.createdAt).getTime()
-                : 0,
-            });
-          });
-        } else {
-          // If there are no processes, still create a row for the ticket
-          const tglTicket = ticket.createdAt
-            ? convertTimeStampToAllSecond(ticket.createdAt)
-            : '-';
-          const jamTicket = ticket.createdAt
-            ? convertTimeStampToAllSecond(ticket.createdAt)
-            : '-';
-
-          excelData.push({
-            No: excelData.length + 1,
-            // Ticket information
-            'Kode Tiket': ticket.kode_ticket || '-',
-            'Tanggal Tiket': tglTicket,
-            'Jam Tiket': jamTicket,
-            'No Jo': ticket.no_jo || '-',
-            'No SO': ticket.no_so || '-',
-            'No IO': ticket.no_io || '-',
-            Item: ticket.nama_produk || '-',
-            Mesin: ticket.mesin || '-',
-            Proses: ticket.proses || '-',
-            Kendala: `${ticket.kode_lkh || '-'} - ${
-              ticket.nama_kendala || '-'
-            }`,
-            'Jenis Kendala': ticket.jenis_kendala || '-',
-            'Bagian Tiket': ticket.bagian_tiket || '-',
-            Bagian: ticket.bagian || '-',
-            Spek: ticket.spek || '-',
-            Customer: ticket.nama_customer || '-',
-            Operator: ticket.operator || '-',
-            QTY: ticket.qty || '-',
-            'QTY Druk': ticket.qty_druk || '-',
-            'Status Tiket': ticket.status_tiket || '-',
-
-            'Kode Analisis (Tiket)': ticket.kode_analisis_mtc || '-',
-            'Nama Analisis (Tiket)': ticket.nama_analisis_mtc || '-',
-            'Jenis Analisis MTC': ticket.jenis_analisis_mtc || '-',
-
-            // Process MTC information (empty for tickets without processes)
-            'Bagian Mesin': '-',
-            Unit: '-',
-            'Cara Perbaikan': '-',
-            'Kode Analisis MTC': '-',
-            'Nama Analisis MTC': '-',
-            'Note MTC': '-',
-            'Note QC': '-',
-            'Note Analisis': '-',
-            'Skor MTC': '-',
-            'Status Proses': '-',
-            'Status QC': '-',
-            'Is Rework': '-',
-            'Alasan Pending': '-',
-            'Estimasi Pengerjaan': '-',
-            'Tanggal MTC': '-',
-            'Note Request Jadwal': '-',
-
-            // Sparepart details
-            'Detail Sparepart': '-',
-            'Sparepart Sebelumnya': '-',
-            'Sparepart Baru': '-',
-            'Lokasi Sebelumnya': '-',
-            'Lokasi Baru': '-',
-            'Grade Perubahan': '-',
-            'Tanggal Ganti': '-',
-
-            // User information
-            'Eksekutor Nama': '-',
-            'Eksekutor Role': '-',
-            'Eksekutor Bagian': '-',
-            'Eksekutor Email': '-',
-            'QC Nama': ticket.user_respon_qc?.nama || '-',
-            'QC Role': ticket.user_respon_qc?.role || '-',
-            'QC Bagian': ticket.user_respon_qc?.bagian || '-',
-            'QC Email': ticket.user_respon_qc?.email || '-',
-
-            // Timing information
-            'Waktu Respon QC': ticket.waktu_respon_qc
-              ? convertTimeStampToAllSecond(ticket.waktu_respon_qc)
-              : '-',
-            'Waktu Mulai MTC': '-',
-            'Waktu Selesai MTC': '-',
-            'Waktu Selesai Total': '-',
-            'Waktu Breakdown MTC': '-',
-            'Waktu Respon Total': '-',
-            'Waktu Breakdown Total': '-',
-
-            // Add a sortable date field (for internal use)
-            _createdAtTimestamp: ticket.createdAt
-              ? new Date(ticket.createdAt).getTime()
-              : 0,
-          });
-        }
-      });
-
-      // Sort the data so newest is at the top
-      excelData = excelData.sort(
-        (a: any, b: any) => b._createdAtTimestamp - a._createdAtTimestamp,
-      );
-
-      // Remove the temporary sort field before displaying/exporting
-      excelData = excelData.map((item: any, index: any) => {
-        const { _createdAtTimestamp, ...rest } = item;
-        return { No: index + 1, ...rest };
-      });
+      const excelData = buildOs2ExportRows(allData);
 
       // Store formatted data for preview and show the modal
       setPreviewData(excelData);
@@ -621,48 +346,16 @@ function TableOSReadOnly() {
         return;
       }
 
-      // Create a new workbook
-      const workbook = XLSX.utils.book_new();
-
-      // Create worksheet and add data
-      const worksheet = XLSX.utils.json_to_sheet(previewData);
-
-      // Set column widths for better readability
-      const wscols =
-        previewData.length > 0
-          ? Object.keys(previewData[0]).map(() => ({ wch: 20 })) // Default width for all columns
-          : [];
-      worksheet['!cols'] = wscols;
-
-      // Add worksheet to workbook
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'Process MTC Details');
-
-      // Generate Excel file
-      const today = new Date();
-      const date = `${today.getFullYear()}-${(today.getMonth() + 1)
-        .toString()
-        .padStart(2, '0')}-${today.getDate().toString().padStart(2, '0')}`;
-
-      let filename = `History_Validasi_${date}`;
-
-      // Add filter info to filename if any filter is applied
-      if (startDate && endDate) {
-        filename += `_${startDate.split('T')[0]}_to_${endDate.split('T')[0]}`;
-      }
-      if (mesinNama) {
-        filename += `_${mesinNama}`;
-      }
-      if (statusTiket) {
-        filename += `_${statusTiket}`;
-      }
-      if (noJo) {
-        filename += `_JO-${noJo}`;
-      }
-
-      filename += `.xlsx`;
-
-      // Write and download the file
-      XLSX.writeFile(workbook, filename);
+      writeOs2Excel(
+        previewData,
+        buildOs2Filename('History_Validasi', {
+          startDate,
+          endDate,
+          mesin: mesinNama,
+          status: statusTiket,
+          noJo,
+        }),
+      );
 
       // Close the modal after export
       closeModalExport();

@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import Select from 'react-select';
 import axios from 'axios';
-import * as XLSX from 'xlsx';
+import {
+  ExportRow,
+  buildOs2ExportRows,
+  buildOs2Filename,
+  writeOs2Excel,
+} from '../../../utils/maintenance/os2Export';
 import Pagination from '@mui/material/Pagination';
 import Stack from '@mui/material/Stack';
 
@@ -12,10 +17,6 @@ import ModalSPBService from '../../Modals/ModalNewSPBService';
 import ModalFull from '../PPIC/JadwalProduksi/ModalFull';
 import Loading from '../../Loading';
 
-import convertTimeStampToDate from '../../../utils/convertDate';
-import convertDateToTime from '../../../utils/converDateToTime';
-import convertTimeStampToDateOnly from '../../../utils/convertDateOnly';
-import convertTimeStampToAllSecond from '../../../utils/ConverttimestametoAllSecond';
 import { usePermissions } from '../../../constant/usePermissions';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -254,7 +255,7 @@ function TableOS() {
 
   // Export
   const [showExportPreview, setShowExportPreview] = useState(false);
-  const [previewData, setPreviewData] = useState<Record<string, unknown>[]>([]);
+  const [previewData, setPreviewData] = useState<ExportRow[]>([]);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [visibleRows, setVisibleRows] = useState(20);
 
@@ -427,133 +428,7 @@ function TableOS() {
         return;
       }
 
-      let rows: Record<string, unknown>[] = [];
-
-      allData.forEach((ticket) => {
-        if (ticket.proses_mtcs?.length) {
-          ticket.proses_mtcs.forEach((process) => {
-            const waktuRespon = calculateSecondsDiff(
-              process.waktu_selesai_mtc,
-              process.waktu_selesai,
-            );
-            const waktuBreakdown = calculateSecondsDiff(
-              ticket.createdAt,
-              process.waktu_selesai,
-            );
-            const waktuBreakdownMTC = calculateSecondsDiff(
-              ticket.waktu_respon_qc,
-              process.waktu_selesai_mtc,
-            );
-
-            let sparepartInfo = '';
-            let sparepartSebelumnya = '-',
-              sparepartBaru = '-';
-            let lokasiBaru = '-',
-              lokasiSebelumnya = '-',
-              grade = '-';
-
-            process.masalah_spareparts?.forEach((part, idx) => {
-              if (idx === 0) {
-                sparepartSebelumnya = part.nama_sparepart_sebelumnya ?? '-';
-                sparepartBaru = part.nama_sparepart_baru ?? '-';
-                lokasiBaru = part.lokasi_sparepart_baru ?? '-';
-                lokasiSebelumnya = part.lokasi_sparepart_sebelumnya ?? '-';
-                grade = `${part.grade_sparepart_sebelumnya ?? '-'} -> ${
-                  part.grade_sparepart_baru ?? '-'
-                }`;
-                sparepartInfo = `${sparepartSebelumnya} -> ${sparepartBaru}`;
-              } else {
-                sparepartInfo += `, ${
-                  part.nama_sparepart_sebelumnya ?? '-'
-                } -> ${part.nama_sparepart_baru ?? '-'}`;
-              }
-            });
-
-            rows.push({
-              No: rows.length + 1,
-              'Kode Tiket': ticket.kode_ticket,
-              'Tanggal Tiket': convertTimeStampToDateOnly(ticket.createdAt),
-              'Jam Tiket': convertDateToTime(ticket.createdAt),
-              'No Jo': ticket.no_jo,
-              'No SO': ticket.no_so,
-              'No IO': ticket.no_io,
-              Item: ticket.nama_produk,
-              Mesin: ticket.mesin,
-              Proses: ticket.proses,
-              Kendala: `${ticket.kode_lkh} - ${ticket.nama_kendala}`,
-              'Jenis Kendala': ticket.jenis_kendala,
-              'Bagian Tiket': ticket.bagian_tiket,
-              Bagian: ticket.bagian,
-              Spek: ticket.spek,
-              Customer: ticket.nama_customer,
-              Operator: ticket.operator,
-              QTY: ticket.qty,
-              'QTY Druk': ticket.qty_druk ?? '-',
-              'Status Tiket': ticket.status_tiket,
-              'Kode Analisis (Tiket)': ticket.kode_analisis_mtc ?? '-',
-              'Nama Analisis (Tiket)': ticket.nama_analisis_mtc ?? '-',
-              'Jenis Analisis MTC': ticket.jenis_analisis_mtc ?? '-',
-              'Bagian Mesin': process.bagian_mesin ?? '-',
-              Unit: process.unit ?? '-',
-              'Cara Perbaikan': process.cara_perbaikan ?? '-',
-              'Kode Analisis MTC': process.kode_analisis_mtc ?? '-',
-              'Nama Analisis MTC': process.nama_analisis_mtc ?? '-',
-              'Note MTC': process.note_mtc ?? '-',
-              'Note Analisis': process.note_analisis ?? '-',
-              'Note QC': process.note_qc ?? '-',
-              'Skor MTC': process.skor_mtc,
-              'Status Proses': process.status_proses,
-              'Status QC': process.status_qc,
-              'Alasan Pending': process.alasan_pending ?? '-',
-              'Detail Sparepart': sparepartInfo || '-',
-              'Sparepart Sebelumnya': sparepartSebelumnya,
-              'Sparepart Baru': sparepartBaru,
-              'Lokasi Sebelumnya': lokasiSebelumnya,
-              'Lokasi Baru': lokasiBaru,
-              'Grade Perubahan': grade,
-              'Tanggal Ganti': process.masalah_spareparts?.[0]?.tgl_ganti
-                ? convertTimeStampToDate(
-                    process.masalah_spareparts[0].tgl_ganti,
-                  )
-                : '-',
-              'Eksekutor Nama': process.user_eksekutor?.nama ?? '-',
-              'QC Nama': process.user_qc?.nama ?? '-',
-              'Waktu Respon QC': ticket.waktu_respon_qc
-                ? convertTimeStampToAllSecond(ticket.waktu_respon_qc)
-                : '-',
-              'Waktu Mulai MTC': process.waktu_mulai_mtc
-                ? convertTimeStampToAllSecond(process.waktu_mulai_mtc)
-                : '-',
-              'Waktu Selesai MTC': process.waktu_selesai_mtc
-                ? convertTimeStampToAllSecond(process.waktu_selesai_mtc)
-                : '-',
-              'Waktu Respon Total': formatSeconds(waktuRespon),
-              'Waktu Breakdown MTC': formatSeconds(waktuBreakdownMTC),
-              'Waktu Breakdown Total': formatSeconds(waktuBreakdown),
-              _ts: ticket.createdAt ? new Date(ticket.createdAt).getTime() : 0,
-            });
-          });
-        } else {
-          rows.push({
-            No: rows.length + 1,
-            'Kode Tiket': ticket.kode_ticket,
-            'Tanggal Tiket': convertTimeStampToAllSecond(ticket.createdAt),
-            'No Jo': ticket.no_jo,
-            Mesin: ticket.mesin,
-            Kendala: `${ticket.kode_lkh} - ${ticket.nama_kendala}`,
-            'Status Tiket': ticket.status_tiket,
-            'QC Nama': ticket.user_respon_qc?.nama ?? '-',
-            _ts: ticket.createdAt ? new Date(ticket.createdAt).getTime() : 0,
-          });
-        }
-      });
-
-      rows = rows.sort((a, b) => (b._ts as number) - (a._ts as number));
-      rows = rows.map((item, idx) => {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { _ts, ...rest } = item;
-        return { No: idx + 1, ...rest };
-      });
+      const rows = buildOs2ExportRows(allData);
 
       setPreviewData(rows);
       setVisibleRows(20);
@@ -574,24 +449,16 @@ function TableOS() {
         return;
       }
 
-      const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.json_to_sheet(previewData);
-      ws['!cols'] = Object.keys(previewData[0]).map(() => ({ wch: 20 }));
-      XLSX.utils.book_append_sheet(wb, ws, 'Process MTC Details');
-
-      const today = new Date();
-      const date = `${today.getFullYear()}-${String(
-        today.getMonth() + 1,
-      ).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-      let filename = `History_Validasi_${date}`;
-      if (startDate && endDate)
-        filename += `_${startDate.split('T')[0]}_to_${endDate.split('T')[0]}`;
-      if (mesinNama) filename += `_${mesinNama}`;
-      if (statusTiket) filename += `_${statusTiket}`;
-      if (noJo) filename += `_JO-${noJo}`;
-      filename += '.xlsx';
-
-      XLSX.writeFile(wb, filename);
+      writeOs2Excel(
+        previewData,
+        buildOs2Filename('Outstanding_OS2', {
+          startDate,
+          endDate,
+          mesin: mesinNama,
+          status: statusTiket,
+          noJo,
+        }),
+      );
       setShowExportPreview(false);
     } catch (err) {
       console.error(err);
