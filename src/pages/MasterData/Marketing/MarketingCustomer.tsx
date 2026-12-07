@@ -15,6 +15,8 @@ interface Customer {
   id_marketing: number;
   id_harga_pengiriman: number;
   nama_customer: string;
+  /** dipakai backend untuk penomoran standar warna */
+  inisial_customer: string;
   email: string;
   npwp: string;
   kontak_person: string;
@@ -72,6 +74,7 @@ function MasterCustomer() {
     alamat_penagihan: '',
     id_harga_pengiriman: 0,
     nama_customer: '',
+    inisial_customer: '',
     email: '',
     npwp: '',
     kontak_person: '',
@@ -195,6 +198,7 @@ function MasterCustomer() {
         alamat_penagihan: item.alamat_penagihan || '',
         id_harga_pengiriman: item.id_harga_pengiriman || 0,
         nama_customer: item.nama_customer || '',
+        inisial_customer: item.inisial_customer || '',
         email: item.email || '',
         npwp: item.npwp || '',
         kontak_person: item.kontak_person || '',
@@ -232,6 +236,7 @@ function MasterCustomer() {
       id_marketing: 0,
       id_harga_pengiriman: 0,
       nama_customer: '',
+      inisial_customer: '',
       email: '',
       npwp: '',
       kontak_person: '',
@@ -293,6 +298,11 @@ function MasterCustomer() {
       return res.data;
     } catch (error: any) {
       console.log(error);
+      alert(
+        error?.response?.data?.msg ??
+          error?.response?.data?.message ??
+          'Gagal menyimpan customer.',
+      );
     } finally {
       setLoading(false);
     }
@@ -315,6 +325,11 @@ function MasterCustomer() {
       return res.data;
     } catch (error: any) {
       console.log(error);
+      alert(
+        error?.response?.data?.msg ??
+          error?.response?.data?.message ??
+          'Gagal menyimpan customer.',
+      );
     } finally {
       setLoading(false);
     }
@@ -403,6 +418,9 @@ function MasterCustomer() {
                   Nama Customer
                 </th>
                 <th className="px-2 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Inisial
+                </th>
+                <th className="px-2 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Email
                 </th>
                 <th className="px-2 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -427,6 +445,17 @@ function MasterCustomer() {
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap text-xs text-gray-900 max-w-[120px] truncate">
                     {customer.nama_customer}
+                  </td>
+                  <td className="px-2 py-2 whitespace-nowrap text-xs">
+                    {customer.inisial_customer ? (
+                      <span className="font-semibold text-gray-900">
+                        {customer.inisial_customer}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
+                        Belum diisi
+                      </span>
+                    )}
                   </td>
                   <td className="px-2 py-2 whitespace-nowrap text-xs text-gray-900 max-w-[150px] truncate">
                     {customer.email}
@@ -509,6 +538,30 @@ function MasterCustomer() {
                       className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
                       required
                     />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700">
+                      Inisial Customer
+                    </label>
+                    <input
+                      type="text"
+                      value={customerForm.inisial_customer}
+                      onChange={(e) =>
+                        setCustomerForm((prev) => ({
+                          ...prev,
+                          inisial_customer: e.target.value
+                            .toUpperCase()
+                            .replace(/s+/g, ''),
+                        }))
+                      }
+                      placeholder="mis. ABC"
+                      className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm uppercase"
+                      required
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      Dipakai untuk penomoran standar warna.
+                    </p>
                   </div>
 
                   <div>
