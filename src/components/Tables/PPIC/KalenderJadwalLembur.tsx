@@ -81,6 +81,13 @@ const toDateKey = (d: Date) => {
 
 const lemburDateKey = (raw: string) => raw.split('T')[0];
 
+// Sabtu (6) & Minggu (0) ditandai merah
+const isWeekendDay = (day: number) => day === 0 || day === 6;
+const isWeekendKey = (dateKey: string) => {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return isWeekendDay(new Date(y, m - 1, d).getDay());
+};
+
 const formatShortDate = (dateKey: string) => {
   const [y, m, d] = dateKey.split('-').map(Number);
   const date = new Date(y, m - 1, d);
@@ -1133,10 +1140,14 @@ function KalenderJadwalLembur() {
         {/* Calendar grid */}
         <div className="mt-4">
           <div className="grid grid-cols-7 border-t border-l border-[#D8EAFF]">
-            {DAY_LABELS.map((label) => (
+            {DAY_LABELS.map((label, i) => (
               <div
                 key={label}
-                className="bg-[#eaf4ff] text-center text-[11px] font-semibold text-[#0065de] py-2 border-r border-b border-[#D8EAFF]"
+                className={`text-center text-[11px] font-semibold py-2 border-r border-b border-[#D8EAFF] ${
+                  isWeekendDay(i)
+                    ? 'bg-red-50 text-red-600'
+                    : 'bg-[#eaf4ff] text-[#0065de]'
+                }`}
               >
                 {label}
               </div>
@@ -1150,6 +1161,7 @@ function KalenderJadwalLembur() {
                   (!calendarMachineFilter || mesin === calendarMachineFilter),
               );
               const isToday = cell.dateKey === today;
+              const isWeekend = isWeekendDay(cell.date.getDay());
 
               return (
                 <button
@@ -1157,7 +1169,9 @@ function KalenderJadwalLembur() {
                   onClick={() => openDay(cell)}
                   className={`min-h-[92px] p-1.5 flex flex-col items-stretch text-left border-r border-b border-[#D8EAFF] transition-colors ${
                     cell.inMonth
-                      ? 'bg-white hover:bg-[#F0F7FF]'
+                      ? isWeekend
+                        ? 'bg-red-50 hover:bg-red-100'
+                        : 'bg-white hover:bg-[#F0F7FF]'
                       : 'bg-gray-50 text-gray-300 hover:bg-gray-100'
                   }`}
                 >
@@ -1166,7 +1180,11 @@ function KalenderJadwalLembur() {
                       isToday
                         ? 'bg-[#0065de] text-white'
                         : cell.inMonth
-                        ? 'text-gray-700'
+                        ? isWeekend
+                          ? 'text-red-600'
+                          : 'text-gray-700'
+                        : isWeekend
+                        ? 'text-red-300'
                         : 'text-gray-300'
                     }`}
                   >
@@ -1206,8 +1224,19 @@ function KalenderJadwalLembur() {
                 <h3 className="font-bold text-sm text-gray-800">
                   Jadwal Lembur
                 </h3>
-                <p className="text-xs text-[#0065de] font-medium">
+                <p
+                  className={`text-xs font-medium ${
+                    isWeekendKey(selectedDateKey)
+                      ? 'text-red-600'
+                      : 'text-[#0065de]'
+                  }`}
+                >
                   {selectedDayLabel}
+                  {isWeekendKey(selectedDateKey) && (
+                    <span className="ml-2 text-[10px] font-semibold bg-red-100 text-red-600 rounded-full px-2 py-0.5">
+                      Akhir pekan
+                    </span>
+                  )}
                 </p>
               </div>
               <button
@@ -1444,11 +1473,19 @@ function KalenderJadwalLembur() {
                             ? 'bg-[#FFF7E6] border-amber-200'
                             : alreadySet
                             ? 'bg-emerald-50 border-emerald-200'
+                            : isWeekendKey(entry.dateKey)
+                            ? 'bg-red-50 border-red-100'
                             : 'bg-gray-50 border-gray-100'
                         }`}
                       >
                         <div className="flex items-center gap-2">
-                          <span className="font-medium text-gray-700 w-24">
+                          <span
+                            className={`font-medium w-24 ${
+                              isWeekendKey(entry.dateKey)
+                                ? 'text-red-600'
+                                : 'text-gray-700'
+                            }`}
+                          >
                             {entry.label}
                           </span>
                           {alreadySet && (
@@ -1667,7 +1704,11 @@ function KalenderJadwalLembur() {
                           {copySourceEntries.map((e) => (
                             <span
                               key={e.dateKey}
-                              className="flex items-center gap-1 text-[9px] bg-white border border-gray-200 rounded-full px-2 py-0.5"
+                              className={`flex items-center gap-1 text-[9px] border rounded-full px-2 py-0.5 ${
+                                isWeekendKey(e.dateKey)
+                                  ? 'bg-red-50 border-red-200 text-red-600'
+                                  : 'bg-white border-gray-200'
+                              }`}
                             >
                               {e.label.split(', ')[1]}
                               <ShiftBadge
