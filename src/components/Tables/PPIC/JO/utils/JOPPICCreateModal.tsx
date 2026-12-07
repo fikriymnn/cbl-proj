@@ -49,6 +49,8 @@ interface IOProofData {
   alamat_pengiriman?: string;
   ada_standar_warna?: string;
   status_produk?: string;
+  /** qty proof yang dikirim marketing saat "Send Proof" di IO */
+  qty_send_proof?: number | null;
   io_mounting?: Array<{ tahapan: TahapanItem[] }>;
 }
 

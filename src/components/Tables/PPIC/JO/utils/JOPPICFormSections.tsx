@@ -34,6 +34,15 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
   editMode = false,
   isIOProofMode = false,
 }) => {
+  // IO yang dipilih (mode JO Proof dari IO) untuk info qty send proof
+  const selectedIO = isIOProofMode
+    ? ioProofData.find((io) => io.id === formData.id_io)
+    : undefined;
+  const qtySendProof =
+    selectedIO?.qty_send_proof != null
+      ? Number(selectedIO.qty_send_proof)
+      : null;
+
   return (
     <div className="space-y-3">
       <h3 className="text-base font-semibold text-gray-700 border-b pb-2">
@@ -59,7 +68,13 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
                 { value: 0, label: 'Pilih IO' },
                 ...ioProofData.map((io) => ({
                   value: io.id,
-                  label: `${io.no_io} - ${io.customer} - ${io.produk}`,
+                  label: `${io.no_io} - ${io.customer} - ${io.produk}${
+                    io.qty_send_proof != null
+                      ? ` (Proof: ${Number(io.qty_send_proof).toLocaleString(
+                          'id-ID',
+                        )} pcs)`
+                      : ''
+                  }`,
                 })),
               ]}
               value={formData.id_io || 0}
@@ -189,6 +204,25 @@ export const BasicInfoSection: React.FC<BasicInfoSectionProps> = ({
             className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-md bg-gray-100"
           />
         </div>
+
+        {/* Qty proof yang dikirim dari IO */}
+        {isIOProofMode && selectedIO && (
+          <div className="md:col-span-2 flex items-center justify-between gap-3 rounded-md border border-teal-300 bg-white px-3 py-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-700">
+                Qty Send Proof dari IO
+              </p>
+              <p className="text-[11px] text-gray-500">
+                Jumlah proof yang dikirim marketing ({selectedIO.no_io})
+              </p>
+            </div>
+            <p className="text-lg font-bold text-teal-700 whitespace-nowrap">
+              {qtySendProof != null && !isNaN(qtySendProof)
+                ? `${qtySendProof.toLocaleString('id-ID')} pcs`
+                : '-'}
+            </p>
+          </div>
+        )}
 
         {/* NEW: info banner for IO proof */}
         {isIOProofMode && (
