@@ -4,9 +4,9 @@ import { temuanColor, temuanLabel } from '../../../../../utils/qc/wasteSources';
 // Komponen tampilan kecil untuk halaman Rekap Waste QC.
 
 export const TH =
-  'whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500';
+  'whitespace-nowrap border border-slate-300 bg-slate-100 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-600';
 export const TD =
-  'border-b border-slate-100 px-3 py-2 align-top text-sm text-slate-700';
+  'border border-slate-300 px-3 py-2 align-top text-sm text-slate-700';
 export const TD_NUM = `${TD} text-right font-semibold tabular-nums text-slate-900`;
 
 export const fmtNum = (v: any) => {
@@ -31,8 +31,8 @@ export function DataTable({
   children: React.ReactNode;
 }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <table className="w-full border-collapse">
+    <div className="overflow-x-auto bg-white">
+      <table className="w-full border-collapse border border-slate-300">
         <thead>
           <tr>
             {headers.map((h, i) => (

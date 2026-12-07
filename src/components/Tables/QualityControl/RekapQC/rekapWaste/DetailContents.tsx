@@ -224,7 +224,7 @@ export function DefectDetailContent({
                     <tr>
                       <td
                         colSpan={headers.length}
-                        className="border-b border-slate-100 bg-slate-50 px-6 py-3"
+                        className="border border-slate-300 bg-slate-50 px-6 py-3"
                       >
                         {nested.length > 0 ? (
                           <DataTable
