@@ -9,6 +9,7 @@ import {
   fmtLabel,
   fmtTanggal,
   isoDate,
+  rincianItem,
 } from '../Payroll/payrollMingguanShared';
 
 // ─── Potongan otomatis dari absensi ───────────────────────────────────────────
@@ -405,10 +406,10 @@ export function buildSlipBulananHTML(periode: any, employees: any[]): string {
   const periodeText = `${fmtTanggal(periode.periode_dari)} - ${fmtTanggal(
     periode.periode_sampai,
   )}`;
-  const line = (label: string, value: any) =>
-    `<div class="line"><span>${esc(label)}</span><span>${num(
-      value,
-    )}</span></div>`;
+  const line = (label: string, value: any, rincian = '') =>
+    `<div class="line"><span>${esc(label)}${
+      rincian ? `<small>${esc(rincian)}</small>` : ''
+    }</span><span>${num(value)}</span></div>`;
 
   const card = (emp: any) => {
     const info = empInfo(emp);
@@ -416,7 +417,7 @@ export function buildSlipBulananHTML(periode: any, employees: any[]): string {
     const pendapatan = [
       ...detail
         .filter((d) => d.tipe === 'bayaran')
-        .map((d) => line(fmtLabel(d.label), d.total)),
+        .map((d) => line(fmtLabel(d.label), d.total, rincianItem(d))),
       ...(Number(emp.tmk || 0) > 0 ? [line('TMK', emp.tmk)] : []),
     ];
     const potongan = [
@@ -425,7 +426,7 @@ export function buildSlipBulananHTML(periode: any, employees: any[]): string {
       ),
       ...detail
         .filter((d) => d.tipe === 'potongan')
-        .map((d) => line(fmtLabel(d.label), d.total)),
+        .map((d) => line(fmtLabel(d.label), d.total, rincianItem(d))),
     ];
     const penyesuaian = Number(emp.pengurangan_penambahan || 0);
     const kosong = '<div class="line"><span>-</span></div>';
@@ -484,6 +485,7 @@ export function buildSlipBulananHTML(periode: any, employees: any[]): string {
     .net { border-top: 1px solid #ccc; background: #f1f5f9; font-weight: bold; padding: 2px 0; }
     .line { display: flex; justify-content: space-between; gap: 6px; padding: 1.5px 5px; }
     .line span:last-child { white-space: nowrap; }
+    .line small { display: block; font-size: 8px; color: #64748b; font-weight: normal; }
   </style></head><body>
   ${employees
     .reduce((acc: string[], emp, i) => {

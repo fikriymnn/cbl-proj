@@ -66,6 +66,28 @@ export function fmtLabel(raw: string): string {
     .trim();
 }
 
+// ─── Rincian item payroll untuk slip ──────────────────────────────────────────
+/**
+ * Teks rincian "jumlah × Rp nilai" untuk satu item detail_payroll, sama
+ * seperti di detail karyawan. `nilai` bisa berupa rumus (mis. "10000000 / 26");
+ * kalau bukan angka, dipakai total / jumlah. Kosong bila tidak ada jumlah.
+ */
+export function rincianItem(d: any): string {
+  const jumlah = Number(d?.jumlah);
+  if (!jumlah || isNaN(jumlah)) return '';
+  let nilai = Number(d?.nilai);
+  if (isNaN(nilai)) nilai = Number(d?.total || 0) / jumlah;
+  return `${formatInteger(jumlah)} × Rp ${formatInteger(Math.round(nilai))}`;
+}
+
+/** Baris rincian kecil di bawah label slip (HTML), kosong bila tidak ada. */
+export function rincianSlipHTML(d: any): string {
+  const t = rincianItem(d);
+  return t
+    ? `<div style="font-size:8px;color:#64748b;font-weight:normal;">${t}</div>`
+    : '';
+}
+
 // ─── Info karyawan dari payroll_detail ────────────────────────────────────────
 export function empInfo(emp: any) {
   const bio = emp?.karyawan?.biodata_karyawan?.[0];

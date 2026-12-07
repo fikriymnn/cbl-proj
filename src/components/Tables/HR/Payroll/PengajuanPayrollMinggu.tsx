@@ -13,6 +13,7 @@ import {
   exportPayrollPeriodeExcel,
   fmtLabel,
   totalPeriode,
+  rincianSlipHTML,
 } from './payrollMingguanShared';
 
 export const IconExcel = () => (
@@ -395,7 +396,7 @@ const buildSlipGajiHTML = (
         <tr>
           <td style="padding:1.5px 5px;font-size:9.5px;white-space:nowrap;">${fmtLabel(
             b.label,
-          )}</td>
+          )}${rincianSlipHTML(b)}</td>
           <td style="padding:1.5px 2px;font-size:9.5px;">:</td>
           <td style="padding:1.5px 5px;font-size:9.5px;text-align:right;white-space:nowrap;">${fmt(
             b.total,
@@ -418,7 +419,7 @@ const buildSlipGajiHTML = (
         <tr>
           <td style="padding:1.5px 5px;font-size:9.5px;white-space:nowrap;">${
             p.label
-          }</td>
+          }${rincianSlipHTML(p)}</td>
           <td style="padding:1.5px 2px;font-size:9.5px;">:</td>
           <td style="padding:1.5px 5px;font-size:9.5px;text-align:right;white-space:nowrap;">${fmt(
             p.total,
