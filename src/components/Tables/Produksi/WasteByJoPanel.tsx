@@ -1,28 +1,20 @@
 import axios from 'axios';
 import React, { useEffect, useMemo, useState } from 'react';
+import {
+  PROSES_LIST,
+  sumWastes,
+  temuanSectionsOf,
+} from '../../../utils/qc/wasteSources';
 
 interface WasteByJoPanelProps {
   noJo: string;
   idJo: number;
 }
 
-const KATEGORI_LIST = [
-  'POTONG',
-  'CETAK',
-  'COATING',
-  'POND',
-  'LEM',
-  'LIPAT',
-] as const;
-
-// Sections shown inside the category detail modal.
+// Section di modal detail kategori = sumber data waste (lihat utils/qc/wasteSources),
+// termasuk Inspeksi Lem (periode_lem).
 // Data path: defectsByKategori[KATEGORI].data[key] -> [{ inspektor, wastes: [...] }]
-const SECTIONS = [
-  { key: 'sortir_RS', title: 'Sortir RS', dot: 'bg-blue-500' },
-  { key: 'sampling_rabut', title: 'Sampling Rabut', dot: 'bg-emerald-500' },
-  { key: 'ampar_lem', title: 'Ampar Lem', dot: 'bg-amber-500' },
-  { key: 'helper', title: 'Temuan Helper', dot: 'bg-rose-500' },
-] as const;
+const KATEGORI_LIST = PROSES_LIST;
 
 const formatNumber = (num: number | null | undefined): string => {
   if (num === null || num === undefined || isNaN(Number(num))) return '-';
@@ -54,19 +46,6 @@ const getUniqueMesin = (defect: any): string[] => {
   });
   return Array.from(set);
 };
-
-const sumWastes = (entries: any[]): number =>
-  entries.reduce(
-    (acc, entry) =>
-      acc +
-      (Array.isArray(entry?.wastes)
-        ? entry.wastes.reduce(
-            (a: number, w: any) => a + (Number(w?.total_defect) || 0),
-            0,
-          )
-        : 0),
-    0,
-  );
 
 const WasteByJoPanel: React.FC<WasteByJoPanelProps> = ({ noJo, idJo }) => {
   const [wasteMaster, setWasteMaster] = useState<any>(null);
@@ -208,7 +187,7 @@ const WasteByJoPanel: React.FC<WasteByJoPanelProps> = ({ noJo, idJo }) => {
           {/* Body */}
           <div className="flex-1 overflow-y-auto bg-gray-50 px-6 py-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {SECTIONS.map((section) => {
+              {temuanSectionsOf(kategoriData?.data).map((section) => {
                 const entries: any[] = Array.isArray(
                   kategoriData?.data?.[section.key],
                 )
@@ -224,10 +203,11 @@ const WasteByJoPanel: React.FC<WasteByJoPanelProps> = ({ noJo, idJo }) => {
                     <div className="flex items-center justify-between border-b border-gray-100 px-4 py-2.5">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`h-2 w-2 rounded-full ${section.dot}`}
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: section.color }}
                         />
                         <span className="text-sm font-semibold text-gray-800">
-                          {section.title}
+                          {section.label}
                         </span>
                       </div>
                       <span className="text-xs font-medium text-gray-500">
@@ -237,7 +217,7 @@ const WasteByJoPanel: React.FC<WasteByJoPanelProps> = ({ noJo, idJo }) => {
 
                     {entries.length === 0 ? (
                       <p className="px-4 py-6 text-center text-xs text-gray-400">
-                        Tidak ada temuan {section.title.toLowerCase()} pada
+                        Tidak ada temuan {section.label.toLowerCase()} pada
                         proses ini.
                       </p>
                     ) : (

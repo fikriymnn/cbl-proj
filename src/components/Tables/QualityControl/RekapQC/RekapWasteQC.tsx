@@ -1,617 +1,141 @@
 import axios from 'axios';
-import React, { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Loading from '../../../Loading';
-import ModalKosongan from '../../../Modals/Qc/NCR/NCRResponQC';
-import formatInteger from '../../../../utils/formaterInteger';
 import convertTimeStampToDate from '../../../../utils/convertDate';
+import { sumDefectPerSumber } from '../../../../utils/qc/wasteSources';
 import {
-  PROSES_LIST,
-  PROSES_SECTIONS,
-  cleanList,
-  dash,
   exportKendalaAll,
   exportKendalaByJo,
   exportWasteAll,
   exportWasteByJo,
-  formatTanggal,
-  formatTemuan,
-  getUniqueVerifikator,
 } from './exportRekapWaste';
+import JoCard from './rekapWaste/JoCard';
+import { KendalaAllTable, WasteAllTable } from './rekapWaste/AllTables';
+import {
+  DefectDetailContent,
+  MesinDetailContent,
+  Mode,
+  ProsesDetailContent,
+} from './rekapWaste/DetailContents';
+import { KategoriSummary, SumberSummary } from './rekapWaste/Summary';
+import {
+  EmptyState,
+  Modal,
+  SectionCard,
+  StatTile,
+  fmtNum,
+} from './rekapWaste/ui';
 
-type Mode = 'waste' | 'kendala';
-type TabKey = 'component1' | 'component2' | 'component3' | 'component4';
+/**
+ * Rekap Waste QC.
+ * Sumber data (lihat utils/qc/wasteSources): Sortir RS, Sampling Rabut,
+ * Ampar Lem, Inspeksi Lem (periode_lem, defect "not ok"), dan Temuan Helper.
+ */
+
+type TabKey = 'wasteByJo' | 'wasteAll' | 'kendalaByJo' | 'kendalaAll';
+
+const TABS: {
+  key: TabKey;
+  group: 'Waste' | 'Kendala';
+  label: string;
+  title: string;
+}[] = [
+  {
+    key: 'wasteByJo',
+    group: 'Waste',
+    label: 'Waste by JO',
+    title: 'Waste ke Kendala by JO',
+  },
+  {
+    key: 'wasteAll',
+    group: 'Waste',
+    label: 'Waste All',
+    title: 'Waste ke Kendala All',
+  },
+  {
+    key: 'kendalaByJo',
+    group: 'Kendala',
+    label: 'Kendala by JO',
+    title: 'Kendala ke Waste by JO',
+  },
+  {
+    key: 'kendalaAll',
+    group: 'Kendala',
+    label: 'Kendala All',
+    title: 'Kendala ke Waste All',
+  },
+];
+
 type DetailState = { mode: Mode; jo: any; defect: any } | null;
 type ProsesState = { jo: any; proses: string } | null;
 
-const TH = 'border border-gray-300 px-4 py-2 text-left';
-const TH_C = 'border border-gray-300 px-4 py-2';
-const TD = 'border border-gray-300 px-4 py-2';
+const API = import.meta.env.VITE_API_LINK;
 
-const normalize = (v: any) => (v ? v.toString().toLowerCase() : '');
+const lower = (v: any) => (v ? v.toString().toLowerCase() : '');
 
 const filterJo = (list: any[] | undefined, query: string) => {
   if (!list) return [];
-  if (!query) return list;
-  const q = query.toLowerCase();
+  const q = query.trim().toLowerCase();
+  if (!q) return list;
   return list.filter(
     (d: any) =>
       !d ||
-      normalize(d.no_jo).includes(q) ||
-      normalize(d.nama_produk).includes(q) ||
-      normalize(d.no_io).includes(q) ||
-      normalize(d.customer).includes(q),
+      lower(d.no_jo).includes(q) ||
+      lower(d.nama_produk).includes(q) ||
+      lower(d.no_io).includes(q) ||
+      lower(d.customer).includes(q),
   );
 };
 
-const sortDesc = (arr: any[] | undefined, field: string) =>
-  [...(arr || [])].sort((a, b) => (b[field] ?? 0) - (a[field] ?? 0));
-
-/* ------------------------------ Sub components ------------------------------ */
-
-function ProsesDetailContent({ jo, proses }: { jo: any; proses: string }) {
-  return (
-    <div className="grid grid-cols-4 px-4 py-4">
-      {PROSES_SECTIONS.map((section) => (
-        <div key={section.key} className="flex flex-col gap-1">
-          <label className="text-sm font-semibold text-black">
-            {section.label}
-          </label>
-          {jo.defectsByKategori?.[proses]?.data?.[section.key]?.map(
-            (item: any, i: number) => (
-              <React.Fragment key={i}>
-                <label className="text-sm text-black">
-                  Inspector : {item.inspektor}
-                </label>
-                {item.wastes?.map((w: any, ii: number) => (
-                  <label key={ii} className="text-sm text-black">
-                    {w.kode_waste} - {w.waste_desc} : {w.total_defect}
-                  </label>
-                ))}
-              </React.Fragment>
-            ),
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function VerifikatorTable({ title, rows }: { title: string; rows: any[] }) {
-  return (
-    <div className="mt-4">
-      <h3 className="font-semibold mb-2">{title}</h3>
-      <table className="w-full border-collapse border border-gray-300">
-        <thead>
-          <tr className="bg-gray-100">
-            {[
-              'Kode MR',
-              'Tanggal Tiket',
-              'Teknisi MTC',
-              'Verifikator QC',
-              'Operator',
-              'Kode',
-              'Masalah',
-            ].map((h) => (
-              <th key={h} className={TH_C}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((v: any, i: number) => (
-            <tr key={i} className="border-b border-gray-300">
-              <td className={TD}>{dash(v.kode_mr)}</td>
-              <td className={TD}>{formatTanggal(v.tanggal_tiket)}</td>
-              <td className={TD}>{dash(v.inspektor_mtc)}</td>
-              <td className={TD}>{dash(v.verifikator_qc)}</td>
-              <td className={TD}>{dash(v.operator)}</td>
-              <td className={TD}>{dash(v.kode_lkh)}</td>
-              <td className={TD}>{dash(v.nama_kendala)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function DetailContent({ mode, defect }: { mode: Mode; defect: any }) {
-  const isWaste = mode === 'waste';
-  const verifikator = getUniqueVerifikator(defect.verifikator_inspektor);
-  const operators = cleanList(defect.operator_inspektor);
-
-  const codeLabel = isWaste ? 'Kode LKH' : 'Kode Waste';
-  const problemLabel = isWaste ? 'Masalah LKH' : 'Masalah Waste';
-  const codeKey = isWaste ? 'kode_lkh' : 'kode_waste';
-  const problemKey = isWaste ? 'masalah_lkh' : 'masalah';
-  const refName = isWaste ? defect.kode_waste : defect.kendala_desc;
-
-  const headers = [
-    ...(isWaste ? ['No'] : []),
-    'Inspektor',
-    'Operator',
-    'Mesin',
-    codeLabel,
-    problemLabel,
-    'Temuan',
-    'Defect',
-  ];
-
-  return (
-    <>
-      <p>
-        <strong>{isWaste ? 'Kode Waste' : 'Kode Kendala'}:</strong>{' '}
-        {isWaste ? defect.kode_waste : defect.kode_kendala}
-      </p>
-      <p>
-        <strong>Deskripsi:</strong>{' '}
-        {isWaste ? defect.waste_desc : defect.kendala_desc}
-      </p>
-      <p>
-        <strong>Total Defect:</strong> {defect.total_defect}
-      </p>
-
-      {verifikator.length > 0 ? (
-        <VerifikatorTable
-          title={`Detail Teknisi QC / Verifikator QC Berdasarkan ${
-            isWaste ? 'Kode Waste' : 'Kendala'
-          }`}
-          rows={verifikator}
-        />
-      ) : (
-        <p className="mt-4 text-gray-500">
-          Tidak ada data inspektor QC / Teknisi QC yang memiliki{' '}
-          {isWaste ? 'waste' : 'Kendala'} {refName}
-        </p>
-      )}
-
-      {operators.length > 0 ? (
-        <div className="mt-4">
-          <h3 className="font-semibold mb-2">
-            {isWaste ? 'Detail Kendala' : 'Detail Waste'}
-          </h3>
-          <table className="w-full border-collapse border border-gray-300">
-            <thead>
-              <tr className="bg-gray-100">
-                {headers.map((h) => (
-                  <th key={h} className={TH_C}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {operators.map((op: any, index: number) => {
-                const nested = cleanList(op.verifikator_inspektor);
-                return (
-                  <React.Fragment key={index}>
-                    <tr className="border-b border-gray-300">
-                      {isWaste && <td className={TD}>{index + 1}</td>}
-                      <td className={TD}>{dash(op.inspektor)}</td>
-                      <td className={TD}>{dash(op.operator)}</td>
-                      <td className={TD}>{dash(op.mesin)}</td>
-                      <td className={TD}>{dash(op[codeKey])}</td>
-                      <td className={TD}>{dash(op[problemKey])}</td>
-                      <td className={TD}>{formatTemuan(op.temuan)}</td>
-                      <td className={TD}>{dash(op.calculated_defect)}</td>
-                    </tr>
-                    {(nested.length > 0 || isWaste) && (
-                      <tr className="border-b border-gray-300 bg-gray-50">
-                        <td
-                          colSpan={headers.length}
-                          className="border border-gray-300"
-                        >
-                          {nested.length > 0 ? (
-                            <table className="w-full border-collapse border border-gray-200">
-                              <thead>
-                                <tr className="bg-gray-100">
-                                  {[
-                                    'Kode MR',
-                                    'Tanggal Tiket',
-                                    'Inspektor MTC',
-                                    'Verifikator QC',
-                                    'Kode',
-                                    'Masalah',
-                                  ].map((h) => (
-                                    <th key={h} className={TH_C}>
-                                      {h}
-                                    </th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {nested.map((v: any, vi: number) => (
-                                  <tr
-                                    key={vi}
-                                    className="border-b border-gray-300"
-                                  >
-                                    <td className={TD}>{dash(v.kode_mr)}</td>
-                                    <td className={TD}>
-                                      {formatTanggal(v.tanggal_tiket)}
-                                    </td>
-                                    <td className={TD}>
-                                      {dash(v.inspektor_mtc)}
-                                    </td>
-                                    <td className={TD}>
-                                      {dash(v.verifikator_qc)}
-                                    </td>
-                                    <td className={TD}>{dash(v.kode_lkh)}</td>
-                                    <td className={TD}>
-                                      {dash(v.nama_kendala)}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          ) : (
-                            <p className="p-3 text-gray-500">
-                              Tidak ada data inspektor Qc / Teknisi QC yang
-                              memiliki kendala {dash(op.kode_lkh)} -{' '}
-                              {dash(op.masalah_lkh)}
-                            </p>
-                          )}
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="mt-4 text-gray-500">Tidak ada data inspektor</p>
-      )}
-    </>
-  );
-}
-
-function MesinDetailContent({
-  kendala,
-  dataKendalaMesin,
-}: {
-  kendala: any;
-  dataKendalaMesin: any[];
-}) {
-  const mesinList = sortDesc(dataKendalaMesin, 'total_calculated_defect');
-  const joList = Array.isArray(kendala.jo) ? kendala.jo : [];
-
-  return (
-    <>
-      <div className="flex pt-4 font-bold text-black text-md">
-        Rekap Mesin :
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse border border-gray-300 mt-2">
-          <thead className="bg-gray-100">
-            <tr>
-              <th className={TH}>Mesin</th>
-              <th className={TH}>Total Defect</th>
-            </tr>
-          </thead>
-          <tbody>
-            {mesinList.length > 0 ? (
-              mesinList.map((m: any, i: number) => (
-                <tr key={i} className="border-b border-gray-300">
-                  <td className={TD}>{m.mesin}</td>
-                  <td className={TD}>{m.total_calculated_defect}</td>
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td className={`${TD} text-center`} colSpan={2}>
-                  Tidak Ada Data Mesin
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="flex pt-4 font-bold text-black text-md">
-        Rekap Mesin Per JO :
-      </div>
-      {joList.length > 0 ? (
-        <div className="mt-3">
-          {joList.map((jo: any, index: number) => (
-            <div key={index} className="mb-5">
-              <h3 className="font-semibold text-md">
-                {index + 1}. {jo.no_jo}
-              </h3>
-              {Array.isArray(jo.mesin) && jo.mesin.length > 0 && (
-                <table className="w-full border-collapse border border-gray-300 mt-2">
-                  <thead className="bg-gray-100">
-                    <tr>
-                      {[
-                        'Mesin',
-                        'Defect',
-                        'Inspector',
-                        'Operator',
-                        'Temuan',
-                      ].map((h) => (
-                        <th key={h} className={TH}>
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortDesc(jo.mesin, 'total_calculated_defect').map(
-                      (mesin: any, mi: number) => {
-                        const ops = mesin.operator_inspektor;
-                        if (!ops || ops.length === 0) {
-                          return (
-                            <tr key={mi} className="border border-gray-300">
-                              <td className={TD}>{mesin.mesin}</td>
-                              <td className={TD}>
-                                {mesin.total_calculated_defect}
-                              </td>
-                              <td className={TD} colSpan={3}>
-                                No Kendala
-                              </td>
-                            </tr>
-                          );
-                        }
-                        return ops.map((op: any, oi: number) => (
-                          <tr
-                            key={`${mi}-${oi}`}
-                            className="border border-gray-300"
-                          >
-                            {oi === 0 && (
-                              <>
-                                <td rowSpan={ops.length} className={TD}>
-                                  {mesin.mesin}
-                                </td>
-                                <td rowSpan={ops.length} className={TD}>
-                                  {mesin.total_calculated_defect}
-                                </td>
-                              </>
-                            )}
-                            <td className={TD}>{dash(op.inspektor)}</td>
-                            <td className={TD}>{dash(op.operator)}</td>
-                            <td className={TD}>{formatTemuan(op.temuan)}</td>
-                          </tr>
-                        ));
-                      },
-                    )}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="text-gray-500">No JO data available.</p>
-      )}
-    </>
-  );
-}
-
-function TabHeader({
-  title,
-  dateFrom,
-  dateTo,
-  onExport,
-  disabled,
-  searchValue,
-  onSearch,
-}: {
-  title: string;
-  dateFrom: any;
-  dateTo: any;
-  onExport: () => void;
-  disabled: boolean;
-  searchValue?: string;
-  onSearch?: (v: string) => void;
-}) {
-  return (
-    <div className="flex bg-white py-2 px-2 flex-col gap-2">
-      <label className="justify-center text-black flex w-full text-xl font-bold">
-        {title}
-      </label>
-      <label className="text-xl text-blue-400 font-semibold">
-        {dateFrom ? convertTimeStampToDate(dateFrom) : ''} ~{' '}
-        {dateTo ? convertTimeStampToDate(dateTo) : ''}
-      </label>
-      <div className="flex items-center justify-between gap-2">
-        {onSearch ? (
-          <input
-            type="text"
-            value={searchValue}
-            onChange={(e) => onSearch(e.target.value)}
-            className="border-2 border-stroke rounded-md w-[30%] px-2 py-1"
-            placeholder="Cari Jo, IO, Customer, Produk"
-          />
-        ) : (
-          <span />
-        )}
-        <button
-          disabled={disabled}
-          onClick={onExport}
-          className="bg-green-600 text-white px-4 py-1 rounded-md font-semibold disabled:opacity-50"
-        >
-          Export Excel
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function JoCard({
-  data,
-  index,
-  mode,
-  onOpenProses,
-  onOpenDetail,
-}: {
-  data: any;
-  index: number;
-  mode: Mode;
-  onOpenProses: (jo: any, proses: string) => void;
-  onOpenDetail: (jo: any, defect: any) => void;
-}) {
-  const isWaste = mode === 'waste';
-
-  const defects = sortDesc(
-    (data.defects || []).filter((d: any) => isWaste || !!d.kode_kendala),
-    'total_defect',
-  );
-
-  const keyLabel = (d: any) =>
-    isWaste ? (
-      `${d.kode_waste} - ${d.waste_desc}`
-    ) : (
-      <>
-        <span className="font-semibold">{d.kategori_kendala}</span> -{' '}
-        {d.kode_kendala || 'No Kode'} - {d.kendala_desc || 'No Description'}
-      </>
-    );
-
-  const subLabel = (k: any) =>
-    isWaste
-      ? `${k.kategori_kendala} - ${k.kode_kendala} - ${k.kendala_desc}`
-      : `${k.kode_waste} - ${k.waste_desc}`;
-
-  const headers = isWaste
-    ? ['Kode Waste', 'Total Defect', 'Kendala', 'Defect By Kendala']
-    : ['Kode Kendala', 'Total Defect', 'Waste', 'Defect By Waste'];
-
-  return (
-    <div className="rounded-md max-w-screen gap-2 flex flex-col overflow-x-auto text-stone-400 bg-white border-2 border-black">
-      <div className="grid grid-cols-12 items-center justify-center gap-3 border-b-2 border-stroke pt-2 px-[1%]">
-        <label className="text-sm font-semibold text-black col-span-2">
-          No JO
-        </label>
-        <label className="text-sm font-semibold text-black">No IO</label>
-        <label className="text-sm font-semibold text-black col-span-2">
-          Customer
-        </label>
-        <label className="text-sm font-semibold text-black col-span-3">
-          Produk
-        </label>
-        <div className="flex justify-center text-sm font-semibold text-black col-span-3">
-          DEFECT PERPROSES
-        </div>
-        <label className="text-sm font-semibold text-black">Total</label>
-      </div>
-
-      <div className="grid grid-cols-12 items-center justify-center gap-3 px-[1%]">
-        <label className="text-sm text-black col-span-2">
-          {index + 1}. {data.no_jo}
-        </label>
-        <label className="text-sm text-black">{data.no_io}</label>
-        <label className="text-sm text-black col-span-2">{data.customer}</label>
-        <label className="text-sm text-black col-span-3">
-          {data.nama_produk}
-        </label>
-
-        <div className="grid grid-cols-3 col-span-3 gap-2">
-          {PROSES_LIST.map((proses) => (
-            <button
-              key={proses}
-              onClick={() => onOpenProses(data, proses)}
-              className="flex flex-col gap-1 hover:cursor-pointer text-left"
-            >
-              <label className="text-sm text-black">{proses}</label>
-              <label className="text-sm text-blue-500 font-semibold">
-                {data.defectsByKategori?.[proses]?.total_defect}
-              </label>
-            </button>
-          ))}
-        </div>
-
-        <label className="text-sm text-black">{data.total_defect}</label>
-      </div>
-
-      <div className="w-full overflow-x-auto text-black">
-        <table className="w-full border-collapse border border-gray-300">
-          <thead>
-            <tr className="bg-gray-200">
-              {headers.map((h) => (
-                <th key={h} className={TH}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {defects.map((d: any, ii: number) => {
-              const subs = sortDesc(d.kendala, 'calculated_defect');
-              const keyCell = (rowSpan?: number) => (
-                <>
-                  <td
-                    onClick={() => onOpenDetail(data, d)}
-                    rowSpan={rowSpan}
-                    className="border border-gray-300 text-blue-500 px-4 py-2 cursor-pointer hover:underline"
-                  >
-                    {keyLabel(d)}
-                  </td>
-                  <td rowSpan={rowSpan} className={TD}>
-                    {d.total_defect ?? 0}
-                  </td>
-                </>
-              );
-
-              if (subs.length === 0) {
-                return (
-                  <tr key={ii} className="border-b border-gray-300">
-                    {keyCell()}
-                    <td className={`${TD} text-center`} colSpan={2}>
-                      {isWaste
-                        ? 'Tidak ada Data Kendala'
-                        : 'Tidak ada data Waste'}
-                    </td>
-                  </tr>
-                );
-              }
-
-              return subs.map((k: any, iii: number) => (
-                <tr key={`${ii}-${iii}`} className="border-b border-gray-300">
-                  {iii === 0 && keyCell(subs.length)}
-                  <td className={TD}>✤ {subLabel(k)}</td>
-                  <td className={TD}>{k.calculated_defect}</td>
-                </tr>
-              ));
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-/* --------------------------------- Main --------------------------------- */
+const inputCls =
+  'rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-400';
 
 function RekapWasteQC() {
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
   const [waste, setWaste] = useState<any>();
   const [wasteMaster, setWasteMaster] = useState<any>();
-  const [dateFrom, setDateFrom] = useState<any>(null);
-  const [dateTo, setDateTo] = useState<any>(null);
+  const [dateFrom, setDateFrom] = useState<string | null>(null);
+  const [dateTo, setDateTo] = useState<string | null>(null);
 
-  const [activeComponent, setActiveComponent] = useState<TabKey>('component1');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchQuery2, setSearchQuery2] = useState('');
+  const [activeTab, setActiveTab] = useState<TabKey>('wasteByJo');
+  const [search, setSearch] = useState<Record<'waste' | 'kendala', string>>({
+    waste: '',
+    kendala: '',
+  });
 
   const [prosesModal, setProsesModal] = useState<ProsesState>(null);
   const [detailModal, setDetailModal] = useState<DetailState>(null);
-  const [showDetailMesin, setShowDetailMesin] = useState(false);
+  const [mesinKendala, setMesinKendala] = useState<any>(null);
 
   useEffect(() => {
     getWasteMaster();
   }, []);
 
-  async function getWaste(from: any, to: any) {
-    const urlP1 = `${import.meta.env.VITE_API_LINK_P1}/api/waste-lkh`;
-    const url = `${import.meta.env.VITE_API_LINK}/reportWaste`;
+  async function getWasteMaster() {
     try {
       setIsLoading(true);
-      const resP1 = await axios.get(urlP1, {
-        params: { first_date: from, last_date: to },
-      });
+      const res = await axios.get(
+        `${API}/master/produksi/wasteKendalaFormating`,
+      );
+      setWasteMaster(res.data.waste);
+    } catch (err) {
+      console.log('error get master waste', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function getWaste(from: string | null, to: string | null) {
+    try {
+      setIsLoading(true);
+      setError('');
+      const resP1 = await axios.get(
+        `${import.meta.env.VITE_API_LINK_P1}/api/waste-lkh`,
+        { params: { first_date: from, last_date: to } },
+      );
       const res = await axios.post(
-        url,
+        `${API}/reportWaste`,
         {
           data_waste_master: wasteMaster,
           data_waste_p1: resP1.data,
@@ -621,465 +145,378 @@ function RekapWasteQC() {
         { withCredentials: true },
       );
       setWaste(res.data);
-    } catch (error: any) {
-      console.log('error get waste', error);
+    } catch (err) {
+      console.log('error get waste', err);
+      setError('Gagal memuat data waste. Silakan coba lagi.');
     } finally {
       setIsLoading(false);
     }
   }
 
-  async function getWasteMaster() {
-    const url = `${
-      import.meta.env.VITE_API_LINK
-    }/master/produksi/wasteKendalaFormating`;
-    try {
-      setIsLoading(true);
-      const res = await axios.get(url, {});
-      setWasteMaster(res.data.waste);
-    } catch (error: any) {
-      console.log('error get master waste', error);
-    } finally {
-      setIsLoading(false);
-    }
-  }
+  const handleReset = () => {
+    setDateFrom(null);
+    setDateTo(null);
+    getWaste(null, null);
+  };
 
-  const filteredJo = filterJo(waste?.dataWasteByJo, searchQuery);
-  const filteredJo2 = filterJo(waste?.dataWasteByJoReplace, searchQuery2);
+  // ── Data turunan ───────────────────────────────────────────────────────────
+  const joWaste = useMemo(
+    () => filterJo(waste?.dataWasteByJo, search.waste),
+    [waste, search.waste],
+  );
+  const joKendala = useMemo(
+    () => filterJo(waste?.dataWasteByJoReplace, search.kendala),
+    [waste, search.kendala],
+  );
+  const kendalaList: any[] = waste?.dataByKategori?.dataKendala || [];
+  const totalDefect = kendalaList.reduce(
+    (s, k) => s + (Number(k.total_calculated_defect) || 0),
+    0,
+  );
+  const sumber = useMemo(
+    () => sumDefectPerSumber(waste?.dataWasteByJo),
+    [waste],
+  );
 
-  const kendalaList = waste?.dataByKategori?.dataKendala;
-  const totalDefects =
-    kendalaList?.reduce(
-      (sum: number, k: any) => sum + (k.total_calculated_defect || 0),
-      0,
-    ) || 0;
-  const totalJoLength =
-    kendalaList?.reduce((sum: number, k: any) => sum + k.jo.length, 0) || 0;
+  const tab = TABS.find((t) => t.key === activeTab)!;
+  const tabCount: Record<TabKey, number> = {
+    wasteByJo: joWaste.length,
+    wasteAll: waste?.dataWasteAll?.length || 0,
+    kendalaByJo: joKendala.length,
+    kendalaAll: waste?.dataWasteAllReplace?.length || 0,
+  };
 
   const handleExport = () => {
-    switch (activeComponent) {
-      case 'component1':
-        return exportWasteByJo(filteredJo, dateFrom, dateTo);
-      case 'component2':
+    switch (activeTab) {
+      case 'wasteByJo':
+        return exportWasteByJo(joWaste, dateFrom, dateTo);
+      case 'wasteAll':
         return exportWasteAll(waste?.dataWasteAll, dateFrom, dateTo);
-      case 'component3':
-        return exportKendalaByJo(filteredJo2, dateFrom, dateTo);
-      case 'component4':
+      case 'kendalaByJo':
+        return exportKendalaByJo(joKendala, dateFrom, dateTo);
+      case 'kendalaAll':
         return exportKendalaAll(waste?.dataWasteAllReplace, dateFrom, dateTo);
     }
   };
 
-  const tabButton = (key: TabKey, label: string) => (
-    <button
-      onClick={() => setActiveComponent(key)}
-      className="bg-blue-400 w-[50%] text-md font-semibold text-white border-2 rounded-md px-2 py-1"
-    >
-      {label}
-    </button>
+  const openProses = useCallback(
+    (jo: any, proses: string) => setProsesModal({ jo, proses }),
+    [],
+  );
+  const openWasteDetail = useCallback(
+    (jo: any, defect: any) => setDetailModal({ mode: 'waste', jo, defect }),
+    [],
+  );
+  const openKendalaDetail = useCallback(
+    (jo: any, defect: any) => setDetailModal({ mode: 'kendala', jo, defect }),
+    [],
   );
 
-  const renderJoTab = (
-    mode: Mode,
-    title: string,
-    list: any[],
-    query: string,
-    setQuery: (v: string) => void,
-  ) => (
-    <div className="border-8 border-[#D8EAFF] flex flex-col gap-2">
-      <TabHeader
-        title={title}
-        dateFrom={dateFrom}
-        dateTo={dateTo}
-        onExport={handleExport}
-        disabled={list.length === 0}
-        searchValue={query}
-        onSearch={setQuery}
-      />
-      {list.length === 0 && (
-        <div className="text-red-500 text-center font-semibold mt-2">
-          Data tidak ditemukan
+  const periodeText =
+    dateFrom || dateTo
+      ? `${dateFrom ? convertTimeStampToDate(dateFrom) : '…'} – ${
+          dateTo ? convertTimeStampToDate(dateTo) : '…'
+        }`
+      : 'Semua tanggal';
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  const renderJoList = (mode: Mode, list: any[]) => {
+    const key = mode;
+    return (
+      <div className="space-y-4">
+        <div className="relative max-w-md">
+          <input
+            type="text"
+            value={search[key]}
+            onChange={(e) =>
+              setSearch((s) => ({ ...s, [key]: e.target.value }))
+            }
+            className={`${inputCls} w-full pl-9`}
+            placeholder="Cari JO, IO, customer, produk..."
+          />
+          <svg
+            className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <circle cx="11" cy="11" r="7" strokeWidth={2} />
+            <path d="M20 20l-3.5-3.5" strokeWidth={2} strokeLinecap="round" />
+          </svg>
         </div>
-      )}
-      {list.map((data: any, i: number) => (
-        <JoCard
-          key={i}
-          data={data}
-          index={i}
-          mode={mode}
-          onOpenProses={(jo, proses) => setProsesModal({ jo, proses })}
-          onOpenDetail={(jo, defect) => setDetailModal({ mode, jo, defect })}
-        />
-      ))}
-    </div>
-  );
-
-  const renderAllTab = (
-    title: string,
-    headers: string[],
-    body: React.ReactNode,
-    disabled: boolean,
-  ) => (
-    <div className="border-8 border-[#D8EAFF] flex flex-col gap-2 bg-white">
-      <TabHeader
-        title={title}
-        dateFrom={dateFrom}
-        dateTo={dateTo}
-        onExport={handleExport}
-        disabled={disabled}
-      />
-      <div className="w-full overflow-x-auto text-black">
-        <table className="w-full border-collapse border border-gray-300">
-          <thead>
-            <tr className="bg-gray-200">
-              {headers.map((h) => (
-                <th key={h} className={TH}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>{body}</tbody>
-        </table>
-      </div>
-    </div>
-  );
-
-  const cellC = `${TD} text-center`;
-  const cellCB = `${TD} font-semibold text-center`;
-
-  const wasteAllBody = sortDesc(waste?.dataWasteAll, 'total_defect').map(
-    (d: any, i: number) => {
-      const subs = sortDesc(d.kendala, 'calculated_defect');
-      if (subs.length === 0) {
-        return (
-          <tr key={i} className="border-b border-gray-300">
-            <td className={cellCB}>
-              {d.kode_waste} - {d.waste_desc}
-            </td>
-            <td className={cellCB}>{d.total_defect}</td>
-            <td className={cellC} colSpan={4}>
-              -
-            </td>
-          </tr>
-        );
-      }
-      return subs.map((k: any, ii: number) => (
-        <tr key={`${i}-${ii}`} className="border-b border-gray-300">
-          {ii === 0 && (
-            <>
-              <td rowSpan={subs.length} className={cellCB}>
-                {d.kode_waste} - {d.waste_desc}
-              </td>
-              <td rowSpan={subs.length} className={cellCB}>
-                {d.total_defect}
-              </td>
-            </>
-          )}
-          <td className={`${TD} font-bold text-center uppercase`}>
-            {k.kategori_kendala}
-          </td>
-          <td className={cellC}>{k.kode_kendala}</td>
-          <td className={cellC}>{k.kendala_desc}</td>
-          <td className={cellCB}>{k.calculated_defect}</td>
-        </tr>
-      ));
-    },
-  );
-
-  const kendalaAllBody = sortDesc(
-    waste?.dataWasteAllReplace,
-    'total_defect',
-  ).map((d: any, i: number) => {
-    const subs = sortDesc(d.kode_waste, 'total_defect');
-    if (subs.length === 0) {
-      return (
-        <tr key={i} className="border-b border-gray-300">
-          <td className={cellCB}>{d.kategori_kendala}</td>
-          <td className={cellCB}>
-            {d.kode_kendala} - {d.kendala_desc}
-          </td>
-          <td className={cellCB}>{d.total_defect}</td>
-          <td className={cellC} colSpan={3}>
-            -
-          </td>
-        </tr>
-      );
-    }
-    return subs.map((w: any, ii: number) => (
-      <tr key={`${i}-${ii}`} className="border-b border-gray-300">
-        {ii === 0 && (
-          <>
-            <td rowSpan={subs.length} className={cellCB}>
-              {d.kategori_kendala}
-            </td>
-            <td rowSpan={subs.length} className={cellCB}>
-              {d.kode_kendala} - {d.kendala_desc}
-            </td>
-            <td rowSpan={subs.length} className={cellCB}>
-              {d.total_defect}
-            </td>
-          </>
+        {list.length === 0 ? (
+          <EmptyState
+            title="Data tidak ditemukan"
+            hint={search[key] ? 'Coba kata kunci lain.' : undefined}
+          />
+        ) : (
+          list.map((data: any, i: number) => (
+            <JoCard
+              key={`${data.no_jo}-${i}`}
+              data={data}
+              index={i}
+              mode={mode}
+              onOpenProses={openProses}
+              onOpenDetail={
+                mode === 'waste' ? openWasteDetail : openKendalaDetail
+              }
+            />
+          ))
         )}
-        <td className={cellC}>{w.kode_waste}</td>
-        <td className={cellC}>{w.waste_desc}</td>
-        <td className={cellCB}>{w.total_defect}</td>
-      </tr>
-    ));
-  });
+      </div>
+    );
+  };
 
   return (
-    <div className="rounded-md">
+    <div className="space-y-5">
       {isLoading && <Loading />}
 
-      <div className="rounded-md shadow-md md:w-12/12 mb-5">
-        {/* Filter tanggal */}
-        <div className="flex md:gap-4 gap-1 md:flex-row flex-col px-4 py-4 md:mt-0 rounded-md bg-white mb-2">
-          <p className="my-auto text-sm text-primary font-semibold">
-            Pilih Tanggal
-          </p>
-          <div className="flex md:justify-center items-center gap-2">
-            <p className="text-sm text-primary font-semibold md:w-3/12 w-2/12">
-              Dari:
+      {/* Header & filter */}
+      <section className="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-800">Rekap Waste QC</h2>
+            <p className="text-xs text-slate-500">
+              Sumber: Sortir RS, Sampling Rabut, Ampar Lem, Inspeksi Lem (defect
+              not ok), dan Temuan Helper LKH
             </p>
-            <input
-              className="rounded-full bg-[#D8EAFF] px-2"
-              type="date"
-              value={dateFrom ?? ''}
-              onChange={(e) => setDateFrom(e.target.value || null)}
-            />
           </div>
-          <div className="flex md:justify-center items-center gap-2">
-            <p className="my-auto text-sm text-primary font-semibold md:w-3/12 w-2/12">
-              Sampai:
-            </p>
-            <input
-              className="rounded-full bg-[#D8EAFF] px-2"
-              type="date"
-              value={dateTo ?? ''}
-              onChange={(e) => setDateTo(e.target.value || null)}
-            />
-          </div>
-          <div className="flex justify-center my-5">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+              Dari
+              <input
+                type="date"
+                className={inputCls}
+                value={dateFrom ?? ''}
+                onChange={(e) => setDateFrom(e.target.value || null)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+              Sampai
+              <input
+                type="date"
+                className={inputCls}
+                value={dateTo ?? ''}
+                onChange={(e) => setDateTo(e.target.value || null)}
+              />
+            </label>
             <button
+              type="button"
               disabled={isLoading}
               onClick={() => getWaste(dateFrom, dateTo)}
-              className="bg-primary text-white px-5 py-2 rounded-md my-auto"
+              className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
             >
               Tampilkan
             </button>
-          </div>
-          <div className="flex justify-center my-5">
             <button
+              type="button"
               disabled={isLoading}
-              onClick={() => {
-                setDateFrom(null);
-                setDateTo(null);
-                getWaste(null, null);
-              }}
-              className="bg-primary text-white px-5 py-2 rounded-md my-auto"
+              onClick={handleReset}
+              className="rounded-lg border border-slate-200 px-5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
             >
               Reset
             </button>
           </div>
         </div>
+        {error && (
+          <p
+            role="alert"
+            className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            {error}
+          </p>
+        )}
+      </section>
 
-        {/* Rekap per kategori */}
-        <div className="px-4 py-4 md:mt-0 rounded-md bg-white mb-2 flex">
-          <table className="w-full border-collapse border-x border-y border-gray-300 bg-white py-4">
-            <thead>
-              <tr className="bg-blue-100 border-b border-gray-300">
-                <th className="px-5 py-2 text-sm font-bold text-blue-500 text-left border-x border-gray-300">
-                  Detail By Kategori
-                </th>
-                {['Qty', '% Qty', 'Frekuensi', '% Frekuensi'].map((h) => (
-                  <th
-                    key={h}
-                    className="px-5 py-2 text-sm font-bold text-black text-left border-x border-gray-300"
-                  >
-                    {h}
-                  </th>
+      {!waste ? (
+        <EmptyState
+          title="Belum ada data"
+          hint='Pilih rentang tanggal lalu klik "Tampilkan" (kosongkan tanggal untuk semua data).'
+        />
+      ) : (
+        <>
+          {/* Ringkasan */}
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatTile
+              label="Periode"
+              value={<span className="text-base">{periodeText}</span>}
+            />
+            <StatTile
+              label="Total Defect"
+              value={fmtNum(Math.round(totalDefect))}
+              hint="Akumulasi semua kategori kendala"
+            />
+            <StatTile
+              label="Total JO Waste"
+              value={fmtNum(waste?.dataWasteByJo?.length ?? 0)}
+            />
+            <StatTile
+              label="Total JO Kendala"
+              value={fmtNum(waste?.dataWasteByJoReplace?.length ?? 0)}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+            <div className="xl:col-span-2">
+              <SectionCard
+                title="Detail by Kategori Kendala"
+                subtitle="Klik kategori Mesin untuk melihat rekap per mesin"
+              >
+                <KategoriSummary
+                  kendalaList={kendalaList}
+                  onOpenMesin={setMesinKendala}
+                />
+              </SectionCard>
+            </div>
+            <SectionCard
+              title="Defect per Sumber Data"
+              subtitle="Dari data Waste by JO"
+            >
+              <SumberSummary sumber={sumber} />
+            </SectionCard>
+          </div>
+
+          {/* Tab */}
+          <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 pt-4">
+              <nav className="flex flex-wrap gap-6" aria-label="Jenis rekap">
+                {(['Waste', 'Kendala'] as const).map((group) => (
+                  <div key={group} className="flex items-end gap-1">
+                    <span className="mb-2.5 mr-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                      {group}
+                    </span>
+                    {TABS.filter((t) => t.group === group).map((t) => {
+                      const active = t.key === activeTab;
+                      return (
+                        <button
+                          key={t.key}
+                          type="button"
+                          onClick={() => setActiveTab(t.key)}
+                          className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-sm font-semibold transition-colors ${
+                            active
+                              ? 'border-blue-600 text-blue-600'
+                              : 'border-transparent text-slate-500 hover:text-slate-700'
+                          }`}
+                        >
+                          {t.label}
+                          <span
+                            className={`rounded-full px-1.5 text-[10px] ${
+                              active
+                                ? 'bg-blue-100 text-blue-700'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {tabCount[t.key]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {kendalaList?.map((kendala: any, i: number) => {
-                const qty = kendala.total_calculated_defect || 0;
-                const percentage =
-                  totalDefects > 0
-                    ? ((qty / totalDefects) * 100).toFixed(2)
-                    : '0';
-                const joPercentage =
-                  totalJoLength > 0
-                    ? ((kendala.jo.length / totalJoLength) * 100).toFixed(2)
-                    : '0';
-                const isMesin = kendala.kategori_kendala == 'Mesin';
-                const kategoriLabel =
-                  kendala.kategori_kendala == 0 ||
-                  kendala.kategori_kendala == null
-                    ? '0'
-                    : kendala.kategori_kendala;
-
-                return (
-                  <tr key={i} className="border-b border-gray-300">
-                    {isMesin ? (
-                      <td
-                        onClick={() => setShowDetailMesin(true)}
-                        className="px-5 py-2 text-sm text-blue-500 font-semibold border-x border-gray-300 hover:cursor-pointer"
-                      >
-                        {kategoriLabel}
-                      </td>
-                    ) : (
-                      <td className="px-5 py-2 text-sm text-black border-x border-gray-300">
-                        {kategoriLabel}
-                      </td>
-                    )}
-                    <td className="px-5 py-2 text-sm text-black border-x border-gray-300">
-                      {qty === 0 ? '0' : formatInteger(qty.toFixed(0))}
-                    </td>
-                    <td className="px-5 py-2 text-sm text-black border-x border-gray-300">
-                      {percentage}%
-                    </td>
-                    <td className="px-5 py-2 text-sm text-black border-x border-gray-300">
-                      {kendala.jo.length}
-                    </td>
-                    <td className="px-5 py-2 text-sm text-black">
-                      {joPercentage}%
-                    </td>
-
-                    {isMesin && showDetailMesin && (
-                      <ModalKosongan
-                        isOpen={showDetailMesin}
-                        onClose={() => setShowDetailMesin(false)}
-                        judul={'Detail Kategori Mesin'}
-                      >
-                        <MesinDetailContent
-                          kendala={kendala}
-                          dataKendalaMesin={
-                            waste?.dataByKategori?.dataKendalaMesin
-                          }
-                        />
-                      </ModalKosongan>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-            <thead>
-              <tr className="bg-blue-100 border-b border-gray-300 border-x">
-                <th
-                  colSpan={2}
-                  className="px-5 py-2 text-sm font-bold text-black text-left border-x border-gray-300"
+              </nav>
+              <button
+                type="button"
+                onClick={handleExport}
+                disabled={tabCount[activeTab] === 0}
+                className="mb-3 flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <svg
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
                 >
-                  Total JO Waste: {waste?.dataWasteByJo?.length}
-                </th>
-                <th
-                  colSpan={2}
-                  className="px-5 py-2 text-sm font-bold text-black text-left border-x border-gray-300"
-                >
-                  Total JO Kendala: {waste?.dataWasteByJoReplace?.length}
-                </th>
-              </tr>
-            </thead>
-          </table>
-        </div>
-
-        {/* Tab */}
-        <div className="flex gap-3 w-full justify-center">
-          <div className="flex flex-col gap-2 border-2 w-[50%] justify-center border-white rounded-md">
-            <label className="text-center justify-center flex text-xl font-bold text-black px-[1%]">
-              Waste
-            </label>
-            <div className="flex gap-2 justify-center">
-              {tabButton('component1', 'Waste By JO')}
-              {tabButton('component2', 'Waste All')}
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16"
+                  />
+                </svg>
+                Export Excel
+              </button>
             </div>
-          </div>
-          <div className="flex flex-col gap-2 border-2 w-[50%] justify-center border-white rounded-md">
-            <label className="text-center justify-center flex text-xl font-bold text-black px-[1%]">
-              Kendala
-            </label>
-            <div className="flex gap-2 justify-center">
-              {tabButton('component3', 'Kendala By JO')}
-              {tabButton('component4', 'Kendala All')}
+
+            <div className="p-5">
+              <div className="mb-4">
+                <h3 className="text-base font-bold text-slate-800">
+                  {tab.title}
+                </h3>
+                <p className="text-xs text-slate-500">{periodeText}</p>
+              </div>
+              {activeTab === 'wasteByJo' && renderJoList('waste', joWaste)}
+              {activeTab === 'wasteAll' && (
+                <WasteAllTable data={waste?.dataWasteAll} />
+              )}
+              {activeTab === 'kendalaByJo' &&
+                renderJoList('kendala', joKendala)}
+              {activeTab === 'kendalaAll' && (
+                <KendalaAllTable data={waste?.dataWasteAllReplace} />
+              )}
             </div>
-          </div>
-        </div>
-
-        {activeComponent === 'component1' &&
-          renderJoTab(
-            'waste',
-            'Waste Ke Kendala By JO',
-            filteredJo,
-            searchQuery,
-            setSearchQuery,
-          )}
-
-        {activeComponent === 'component2' &&
-          renderAllTab(
-            'Waste Ke Kendala All',
-            [
-              'Kode Waste',
-              'Total Defect',
-              'Kategori Kendala',
-              'Kode Kendala',
-              'Deskripsi Kendala',
-              'Defect By Kendala',
-            ],
-            wasteAllBody,
-            !waste?.dataWasteAll?.length,
-          )}
-
-        {activeComponent === 'component3' &&
-          renderJoTab(
-            'kendala',
-            'Kendala Ke Waste By JO',
-            filteredJo2,
-            searchQuery2,
-            setSearchQuery2,
-          )}
-
-        {activeComponent === 'component4' &&
-          renderAllTab(
-            'Kendala Ke Waste All',
-            [
-              'Kategori Kendala',
-              'Kode Kendala',
-              'Total Defect',
-              'Kode Waste',
-              'Deskripsi Waste',
-              'Defect By Waste',
-            ],
-            kendalaAllBody,
-            !waste?.dataWasteAllReplace?.length,
-          )}
-      </div>
+          </section>
+        </>
+      )}
 
       {/* Modal detail proses (POTONG, CETAK, dst) */}
       {prosesModal && (
-        <ModalKosongan
-          isOpen={true}
+        <Modal
+          title={`Detail ${prosesModal.proses}`}
+          subtitle={`JO ${prosesModal.jo.no_jo}`}
+          headerRight={
+            <div className="text-right">
+              <p className="text-[11px] text-slate-500">Total defect</p>
+              <p className="text-lg font-bold tabular-nums text-blue-600">
+                {fmtNum(
+                  prosesModal.jo.defectsByKategori?.[prosesModal.proses]
+                    ?.total_defect ?? 0,
+                )}
+              </p>
+            </div>
+          }
           onClose={() => setProsesModal(null)}
-          judul={`Detail ${prosesModal.proses} ${prosesModal.jo.no_jo}`}
         >
           <ProsesDetailContent
             jo={prosesModal.jo}
             proses={prosesModal.proses}
           />
-        </ModalKosongan>
+        </Modal>
       )}
 
       {/* Modal detail waste / kendala */}
       {detailModal && (
-        <ModalKosongan
-          isOpen={true}
-          onClose={() => setDetailModal(null)}
-          judul={
+        <Modal
+          title={
             detailModal.mode === 'waste'
-              ? `Detail ${detailModal.jo.no_jo} ~ ${detailModal.defect.kode_waste} - ${detailModal.defect.waste_desc}`
-              : `Detail ${detailModal.jo.no_jo} ~ ${detailModal.defect.kode_kendala} - ${detailModal.defect.kendala_desc}`
+              ? `${detailModal.defect.kode_waste} - ${detailModal.defect.waste_desc}`
+              : `${detailModal.defect.kode_kendala ?? '-'} - ${
+                  detailModal.defect.kendala_desc ?? '-'
+                }`
           }
+          subtitle={`Detail ${
+            detailModal.mode === 'waste' ? 'waste' : 'kendala'
+          } · JO ${detailModal.jo.no_jo}`}
+          onClose={() => setDetailModal(null)}
         >
-          <DetailContent mode={detailModal.mode} defect={detailModal.defect} />
-        </ModalKosongan>
+          <DefectDetailContent
+            mode={detailModal.mode}
+            defect={detailModal.defect}
+          />
+        </Modal>
+      )}
+
+      {/* Modal detail kategori Mesin */}
+      {mesinKendala && (
+        <Modal
+          title="Detail Kategori Mesin"
+          subtitle={periodeText}
+          onClose={() => setMesinKendala(null)}
+        >
+          <MesinDetailContent
+            kendala={mesinKendala}
+            dataKendalaMesin={waste?.dataByKategori?.dataKendalaMesin}
+          />
+        </Modal>
       )}
     </div>
   );

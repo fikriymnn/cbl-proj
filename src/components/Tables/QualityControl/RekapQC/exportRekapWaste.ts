@@ -1,24 +1,13 @@
 import * as XLSX from 'xlsx';
 import convertTimeStampToDate from '../../../../utils/convertDate';
+import {
+  PROSES_LIST,
+  temuanLabel,
+  temuanSectionsOf,
+} from '../../../../utils/qc/wasteSources';
 
 type Mode = 'waste' | 'kendala';
 type Row = (string | number | null | undefined)[];
-
-export const PROSES_LIST = [
-  'POTONG',
-  'CETAK',
-  'COATING',
-  'POND',
-  'LEM',
-  'LIPAT',
-];
-
-export const PROSES_SECTIONS = [
-  { key: 'sortir_RS', label: 'SORTIR RS' },
-  { key: 'sampling_rabut', label: 'SAMPLING RABUT' },
-  { key: 'ampar_lem', label: 'AMPAR LEM' },
-  { key: 'helper', label: 'TEMUAN HELPER' },
-];
 
 /* ----------------------------- Helpers umum ----------------------------- */
 
@@ -27,13 +16,8 @@ export const dash = (v: any) =>
 
 const num = (v: any) => Number(v ?? 0);
 
-export const formatTemuan = (t?: string) =>
-  t
-    ? t
-        .split('_')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ')
-    : '-';
+/** Label sumber temuan (sortir_RS, sampling_rabut, ampar_lem, periode_lem, helper). */
+export const formatTemuan = (t?: string) => temuanLabel(t);
 
 export const formatTanggal = (v: any) => {
   if (!v) return '-';
@@ -114,8 +98,9 @@ function buildByJo(mode: Mode, list: any[]) {
 
     // Sheet 2: Detail per proses (modal POTONG, CETAK, dst)
     PROSES_LIST.forEach((p) => {
-      PROSES_SECTIONS.forEach((s) => {
-        (jo.defectsByKategori?.[p]?.data?.[s.key] || []).forEach((it: any) => {
+      const data = jo.defectsByKategori?.[p]?.data;
+      temuanSectionsOf(data).forEach((s) => {
+        (data?.[s.key] || []).forEach((it: any) => {
           (it.wastes || []).forEach((w: any) => {
             prosesRows.push([
               noJo,
@@ -239,7 +224,7 @@ function buildByJo(mode: Mode, list: any[]) {
     [
       'No JO',
       'Proses',
-      'Kategori',
+      'Sumber Data',
       'Inspector',
       'Kode Waste',
       'Deskripsi Waste',
