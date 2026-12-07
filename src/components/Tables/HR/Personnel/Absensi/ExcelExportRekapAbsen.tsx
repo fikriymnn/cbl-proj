@@ -8,6 +8,7 @@ interface ExcelExportProps {
   dateTo: string;
   idDepartment?: string;
   tipePenggajian?: string;
+  tipeKaryawan?: string;
   idDivisi?: string;
   calculateOvertimeHours: (absensiData: any[]) => any;
   calculateTimeMetrics: (absensiData: any[]) => any;
@@ -20,6 +21,7 @@ const ExcelExportRekapAbsen = ({
   dateTo,
   idDepartment,
   tipePenggajian,
+  tipeKaryawan,
   idDivisi,
   calculateOvertimeHours,
   calculateTimeMetrics,
@@ -118,6 +120,7 @@ const ExcelExportRekapAbsen = ({
           idDepartment: idDepartment || undefined,
           tipe_penggajian: tipePenggajian || undefined,
           id_divisi: idDivisi || undefined,
+          tipe_karyawan: tipeKaryawan || undefined,
           is_active: true,
           // No page and limit for export
         },

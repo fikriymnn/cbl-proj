@@ -435,7 +435,7 @@ function RekapAbsenHR() {
                     className={inputClass}
                   />
                 </div>
-                {/* <div>
+                <div>
                   <label className={labelClass}>Tipe Karyawan</label>
                   <Select
                     options={tipeKaryawanOptions}
@@ -449,7 +449,7 @@ function RekapAbsenHR() {
                     menuPortalTarget={document.body}
                     menuPosition="fixed"
                   />
-                </div> */}
+                </div>
                 <div>
                   <label className={labelClass}>Tipe Penggajian</label>
                   <Select
@@ -486,6 +486,7 @@ function RekapAbsenHR() {
                       dateTo={dateTo}
                       idDepartment={idDepartment}
                       tipePenggajian={tipePenggajian}
+                      tipeKaryawan={tipeKaryawan}
                       idDivisi={idDivisi}
                       calculateOvertimeHours={calculateOvertimeHours}
                       calculateTimeMetrics={calculateTimeMetrics}
