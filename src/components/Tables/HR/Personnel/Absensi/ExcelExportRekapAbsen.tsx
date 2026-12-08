@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import axios from 'axios';
+import { jamLemburTanpaSPL } from '../../../../../utils/hr/lemburSpl';
 
 interface ExcelExportProps {
   filteredAbsen: any[];
@@ -451,6 +452,7 @@ const ExcelExportRekapAbsen = ({
         'Menit Pulang Cepat (Jam)',
         'Status Lembur',
         'Status SPL',
+        'Lembur Tanpa SPL (Jam)',
         'Bulan',
         'Pelanggaran Ke-',
         'Jenis Pelanggaran',
@@ -490,6 +492,9 @@ const ExcelExportRekapAbsen = ({
             : '-',
           record.status_lembur_spl && record.status_lembur_spl !== '-'
             ? record.status_lembur_spl
+            : '-',
+          jamLemburTanpaSPL(record) > 0
+            ? `${jamLemburTanpaSPL(record)} jam`
             : '-',
           record.monthKey
             ? new Date(record.monthKey + '-01').toLocaleDateString('id-ID', {
@@ -543,6 +548,7 @@ const ExcelExportRekapAbsen = ({
         { wch: 20 },
         { wch: 15 },
         { wch: 18 },
+        { wch: 20 },
         { wch: 15 },
         { wch: 20 },
         { wch: 25 },

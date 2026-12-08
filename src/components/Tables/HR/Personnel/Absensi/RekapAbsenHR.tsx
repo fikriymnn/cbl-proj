@@ -6,7 +6,11 @@ import convertTimeStampToDate from '../../../../../utils/convertDate';
 import ExcelExportRekapAbsen from './ExcelExportRekapAbsen';
 import Select from 'react-select';
 
-import { hitungLemburSpl, normalize } from '../../../../../utils/hr/lemburSpl';
+import {
+  hitungLemburSpl,
+  isTanpaSPL,
+  jamLemburTanpaSPL,
+} from '../../../../../utils/hr/lemburSpl';
 
 function RekapAbsenHR() {
   const [isLoading, setIsLoading] = useState(false);
@@ -20,7 +24,6 @@ function RekapAbsenHR() {
   const [idDivisi, setIdDivisi] = useState<any>('');
   const [divisi, setDivisi] = useState<any>();
   const [tipeKaryawan, setTipeKaryawan] = useState<any>('');
-  const [masterShift, setMasterShift] = useState<any[]>([]);
 
   const filteredAbsen = absen?.filter((data: any) =>
     data.nama_karyawan.toLowerCase().includes(searchQuery.toLowerCase()),
@@ -29,7 +32,6 @@ function RekapAbsenHR() {
   useEffect(() => {
     getDepartment();
     getDivisi();
-    getMasterShift();
   }, []);
 
   async function getDepartment() {
@@ -67,16 +69,6 @@ function RekapAbsenHR() {
     }
   }
 
-  async function getMasterShift() {
-    const url = `${import.meta.env.VITE_API_LINK}/master/shift`;
-    try {
-      const res = await axios.get(url, { withCredentials: true });
-      setMasterShift(res.data?.data || []);
-    } catch (error: any) {
-      console.log(error);
-    }
-  }
-
   async function getabsen(dateFrom1: any, dateTo1: any) {
     const url = `${import.meta.env.VITE_API_LINK}/hr/absensiRekap`;
     try {
@@ -104,9 +96,9 @@ function RekapAbsenHR() {
     }
   }
 
-  // Lembur dengan/tanpa SPL (logika di utils/hr/lemburSpl)
+  // Lembur dengan/tanpa SPL; jam tanpa SPL dari backend (jam_lembur_absen)
   const calculateOvertimeHours = (absensiData: any[]) => {
-    const r = hitungLemburSpl(absensiData, masterShift);
+    const r = hitungLemburSpl(absensiData);
     return {
       lemburDenganSPL: r.lemburDenganSPL.toFixed(1),
       lemburTanpaSPL: r.lemburTanpaSPL.toFixed(0),
@@ -1088,19 +1080,16 @@ function RekapAbsenHR() {
                                                 SPL: {record.status_lembur_spl}
                                               </div>
                                             )}
-                                          {normalize(
-                                            record.status_lembur_spl,
-                                          ) === 'tidak dengan spl' &&
-                                            hitungJamLemburTanpaSPL(record) >
-                                              0 && (
-                                            <div className="text-purple-600">
-                                              Lembur tanpa SPL:{' '}
-                                              {hitungJamLemburTanpaSPL(
-                                                record,
-                                              ).toFixed(1)}{' '}
-                                              jam
-                                            </div>
-                                          )}
+                                          {isTanpaSPL(record) &&
+                                            jamLemburTanpaSPL(record) > 0 && (
+                                              <div className="font-medium text-teal-700">
+                                                Lembur tanpa SPL:{' '}
+                                                {jamLemburTanpaSPL(
+                                                  record,
+                                                ).toFixed(1)}{' '}
+                                                jam
+                                              </div>
+                                            )}
                                           {record.keterangan &&
                                             record.keterangan !== '-' && (
                                               <div className="text-gray-500">

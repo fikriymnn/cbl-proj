@@ -18,7 +18,29 @@ import {
   EMPTY_LEMBUR_SPL,
   LemburSplSummary,
   hitungLemburSpl,
+  jamLemburTanpaSPL,
+  normalize,
 } from '../../../../utils/hr/lemburSpl';
+
+/** Record absensi lembur tanpa SPL (jam dari backend: jam_lembur_absen). */
+const recordsTanpaSpl = (absensi?: any[]) =>
+  (absensi || []).filter((r) => jamLemburTanpaSPL(r) > 0);
+
+const tanggalRecord = (r: any) => {
+  const raw = r?.tgl_masuk || r?.tgl_absen || r?.tanggal;
+  if (!raw) return '-';
+  const d = new Date(raw);
+  return isNaN(d.getTime())
+    ? String(raw)
+    : d.toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+};
+
+const jenisHariLabel = (r: any) =>
+  normalize(r?.jenis_hari_masuk) === 'libur' ? 'Libur' : 'Biasa';
 
 // Configure axios defaults
 axios.defaults.withCredentials = true;
@@ -42,7 +64,8 @@ function AttendanceRecapChart() {
     nama_department: string;
   }
   const [department, setDepartment] = useState<Department[]>([]);
-  const [masterShift, setMasterShift] = useState<any[]>([]);
+  // Karyawan yang rincian lembur tanpa SPL-nya sedang dibuka di modal
+  const [splDetailEmp, setSplDetailEmp] = useState<any | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<{
     monthYear: string;
     field: keyof MonthlyChartData;
@@ -77,21 +100,7 @@ function AttendanceRecapChart() {
 
   useEffect(() => {
     getDepartment();
-    getMasterShift();
   }, []);
-
-  // Master shift dipakai untuk menghitung jam lembur tanpa SPL
-  async function getMasterShift() {
-    try {
-      const res = await axios.get(
-        `${import.meta.env.VITE_API_LINK}/master/shift`,
-        { withCredentials: true },
-      );
-      setMasterShift(res.data?.data || []);
-    } catch (error) {
-      console.log(error);
-    }
-  }
 
   useEffect(() => {
     if (isMonthlyView && monthlyData.length > 0) {
@@ -572,14 +581,12 @@ function AttendanceRecapChart() {
     idDepartment,
     department,
   ]);
-  // Lembur tanpa SPL per karyawan, dihitung dari record absensi + master shift
+  // Lembur tanpa SPL per karyawan, dari jam_lembur_absen tiap record absensi
   const lemburSplMap = useMemo(() => {
     const map = new Map<Employee, LemburSplSummary>();
-    displayData.forEach((emp) =>
-      map.set(emp, hitungLemburSpl(emp.absensi, masterShift)),
-    );
+    displayData.forEach((emp) => map.set(emp, hitungLemburSpl(emp.absensi)));
     return map;
-  }, [displayData, masterShift]);
+  }, [displayData]);
   const getLemburSpl = (emp: Employee) =>
     lemburSplMap.get(emp) ?? EMPTY_LEMBUR_SPL;
 
@@ -629,6 +636,30 @@ function AttendanceRecapChart() {
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Rekap Absensi');
+
+    // Rincian per hari lembur tanpa SPL
+    const detailRows = displayData.flatMap((emp) =>
+      recordsTanpaSpl(emp.absensi).map((r) => ({
+        NIK: emp.nik,
+        'Nama Karyawan': emp.nama_karyawan,
+        Department: emp.department,
+        Tanggal: tanggalRecord(r),
+        Hari: r.hari || '-',
+        'Jenis Hari': jenisHariLabel(r),
+        Shift: r.shift || '-',
+        'Jam Masuk': r.jam_masuk || '-',
+        'Jam Keluar': r.jam_keluar || '-',
+        'Jam Keluar Shift': r.jam_keluar_shift || '-',
+        'Lembur Tanpa SPL (Jam)': jamLemburTanpaSPL(r),
+      })),
+    );
+    if (detailRows.length > 0) {
+      const wsDetail = XLSX.utils.json_to_sheet(detailRows);
+      wsDetail['!cols'] = Object.keys(detailRows[0]).map((k) => ({
+        wch: k === 'Nama Karyawan' ? 28 : Math.max(10, k.length + 2),
+      }));
+      XLSX.utils.book_append_sheet(wb, wsDetail, 'Detail Lembur Tanpa SPL');
+    }
     XLSX.writeFile(wb, `Rekap_Absensi_${dateFrom}_${dateTo}.xlsx`);
   };
 
@@ -1287,7 +1318,12 @@ function AttendanceRecapChart() {
                         if (!spl.lemburTanpaSPL && !spl.lemburLiburTanpaSPL)
                           return <span className="text-gray-400">-</span>;
                         return (
-                          <div className="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setSplDetailEmp(employee)}
+                            title="Lihat rincian lembur tanpa SPL"
+                            className="flex flex-wrap gap-1 rounded-lg text-left hover:opacity-80"
+                          >
                             {spl.lemburTanpaSPL > 0 && (
                               <span className="bg-teal-100 text-teal-800 px-2 py-1 rounded-full text-xs whitespace-nowrap">
                                 Biasa: {spl.lemburTanpaSPLJam.toFixed(1)} jam,{' '}
@@ -1300,7 +1336,10 @@ function AttendanceRecapChart() {
                                 jam, {spl.lemburLiburTanpaSPL} hari
                               </span>
                             )}
-                          </div>
+                            <span className="px-1 py-1 text-xs text-teal-700 underline">
+                              Rincian
+                            </span>
+                          </button>
                         );
                       })()}
                     </td>
@@ -1352,6 +1391,126 @@ function AttendanceRecapChart() {
             </tbody>
           </table>
         </div>
+
+        {splDetailEmp && (
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4"
+            onClick={() => setSplDetailEmp(null)}
+          >
+            <div
+              className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4 border-b px-6 py-4">
+                <div>
+                  <h3 className="text-lg font-semibold text-gray-800">
+                    Rincian Lembur Tanpa SPL
+                  </h3>
+                  <p className="text-sm text-gray-500">
+                    {splDetailEmp.nik} - {splDetailEmp.nama_karyawan} ·{' '}
+                    {splDetailEmp.department}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSplDetailEmp(null)}
+                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                  aria-label="Tutup"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="overflow-y-auto p-6">
+                {(() => {
+                  const rows = recordsTanpaSpl(splDetailEmp.absensi);
+                  const total = rows.reduce(
+                    (sum, r) => sum + jamLemburTanpaSPL(r),
+                    0,
+                  );
+                  if (rows.length === 0)
+                    return (
+                      <p className="text-center text-sm text-gray-500">
+                        Tidak ada lembur tanpa SPL.
+                      </p>
+                    );
+                  return (
+                    <table className="w-full border-collapse text-sm">
+                      <thead>
+                        <tr className="bg-gray-50 text-left text-xs uppercase text-gray-500">
+                          {[
+                            'No',
+                            'Tanggal',
+                            'Hari',
+                            'Jenis Hari',
+                            'Shift',
+                            'Jam Masuk',
+                            'Jam Keluar',
+                            'Keluar Shift',
+                            'Jam Tanpa SPL',
+                          ].map((h) => (
+                            <th key={h} className="border px-3 py-2">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((r, i) => {
+                          const libur = jenisHariLabel(r) === 'Libur';
+                          return (
+                            <tr key={i} className="hover:bg-gray-50">
+                              <td className="border px-3 py-2">{i + 1}</td>
+                              <td className="border px-3 py-2 whitespace-nowrap">
+                                {tanggalRecord(r)}
+                              </td>
+                              <td className="border px-3 py-2">
+                                {r.hari || '-'}
+                              </td>
+                              <td className="border px-3 py-2">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-xs ${
+                                    libur
+                                      ? 'bg-cyan-100 text-cyan-800'
+                                      : 'bg-teal-100 text-teal-800'
+                                  }`}
+                                >
+                                  {jenisHariLabel(r)}
+                                </span>
+                              </td>
+                              <td className="border px-3 py-2">
+                                {r.shift || '-'}
+                              </td>
+                              <td className="border px-3 py-2">
+                                {r.jam_masuk || '-'}
+                              </td>
+                              <td className="border px-3 py-2">
+                                {r.jam_keluar || '-'}
+                              </td>
+                              <td className="border px-3 py-2">
+                                {r.jam_keluar_shift || '-'}
+                              </td>
+                              <td className="border px-3 py-2 text-right font-semibold">
+                                {jamLemburTanpaSPL(r).toFixed(1)} jam
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        <tr className="bg-gray-50 font-semibold">
+                          <td className="border px-3 py-2" colSpan={8}>
+                            Total ({rows.length} hari)
+                          </td>
+                          <td className="border px-3 py-2 text-right">
+                            {total.toFixed(1)} jam
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+        )}
 
         {displayData.length === 0 && !isLoading && (
           <div className="text-center py-12">
