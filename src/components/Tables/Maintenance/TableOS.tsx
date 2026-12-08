@@ -239,7 +239,18 @@ function TableOS() {
   const [showModal1, setShowModal1] = useState<boolean[]>([]);
   const [showModalDetail, setShowModalDetail] = useState<boolean[]>([]);
   const [showDetail, setShowDetail] = useState<boolean[]>([]);
-  const [openButton, setOpenButton] = useState<number | null>(null);
+  // PROSES: tiket open / temporary tanpa cara perbaikan → modal stock check,
+  // selain itu → rework tiket.
+  const prosesTiket = (data: any, i: number, lastProses: any) => {
+    if (
+      data.status_tiket === 'open' ||
+      (data.status_tiket === 'temporary' && lastProses?.cara_perbaikan == null)
+    ) {
+      openModal1(i);
+    } else {
+      reworkTiket(data.id, i);
+    }
+  };
 
   // Edit modal
   const [editingProses, setEditingProses] = useState<{
@@ -638,7 +649,7 @@ function TableOS() {
           {/* Header */}
           <div className="grid grid-cols-12 gap-2 px-4 py-2 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-white rounded-lg shadow-sm border border-slate-100 mb-1">
             <div className="col-span-1">No</div>
-            <div className="col-span-2">Waktu Tiket</div>
+            <div className="col-span-1">Waktu Tiket</div>
             <div className="col-span-1">No.Jo</div>
             <div className="col-span-1">Mesin</div>
             <div className="col-span-2">Kendala</div>
@@ -646,7 +657,7 @@ function TableOS() {
             <div className="col-span-1">Status</div>
             <div className="col-span-1">%</div>
             <div className="col-span-1">Breakdown</div>
-            <div className="col-span-1">Aksi</div>
+            <div className="col-span-2">Aksi</div>
           </div>
 
           {/* Rows */}
@@ -681,7 +692,7 @@ function TableOS() {
                     <div className="col-span-1 text-sm text-slate-500 font-medium">
                       {i + 1 + (page - 1) * limit}
                     </div>
-                    <div className="col-span-2">
+                    <div className="col-span-1">
                       <p className="text-xs text-slate-700">
                         {formatDateTimeLocal(data.createdAt)}
                       </p>
@@ -720,63 +731,23 @@ function TableOS() {
                           : '-'}
                       </p>
                     </div>
-                    <div className="col-span-1 flex items-center gap-1.5">
-                      {/* Burger menu */}
+                    <div className="col-span-2 flex flex-wrap items-center gap-1.5">
                       {data.status_tiket !== 'monitoring' &&
                         data.status_tiket !== 'request to qc' && (
-                          <div className="relative">
+                          <>
                             <button
-                              onClick={() =>
-                                setOpenButton((prev) => (prev === i ? null : i))
-                              }
-                              className="p-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
+                              onClick={() => prosesTiket(data, i, lastProses)}
+                              className="whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-blue-700"
                             >
-                              <svg
-                                width="14"
-                                height="14"
-                                fill="currentColor"
-                                viewBox="0 0 20 20"
-                              >
-                                <rect y="3" width="20" height="2" rx="1" />
-                                <rect y="9" width="20" height="2" rx="1" />
-                                <rect y="15" width="20" height="2" rx="1" />
-                              </svg>
+                              PROSES
                             </button>
-
-                            {openButton === i && (
-                              <div className="absolute right-5 bottom-4 top-0 bg-white border border-slate-200 rounded-xl shadow-xl z-50 p-2 min-w-[8rem] flex flex-col gap-1">
-                                {data.status_tiket !== 'monitoring' && (
-                                  <button
-                                    onClick={() => {
-                                      setOpenButton(null);
-                                      if (data.status_tiket === 'open') {
-                                        openModal1(i);
-                                      } else if (
-                                        data.status_tiket === 'temporary' &&
-                                        lastProses?.cara_perbaikan == null
-                                      ) {
-                                        openModal1(i);
-                                      } else {
-                                        reworkTiket(data.id, i);
-                                      }
-                                    }}
-                                    className="text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg transition-colors"
-                                  >
-                                    PROSES
-                                  </button>
-                                )}
-                                <button
-                                  onClick={() => {
-                                    setOpenButton(null);
-                                    setShowModal2(true);
-                                  }}
-                                  className="text-xs font-semibold bg-slate-600 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg transition-colors"
-                                >
-                                  JADWALKAN
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                            <button
+                              onClick={() => setShowModal2(true)}
+                              className="whitespace-nowrap rounded-lg bg-slate-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-slate-700"
+                            >
+                              JADWALKAN
+                            </button>
+                          </>
                         )}
 
                       {/* Expand arrow */}
@@ -1218,59 +1189,23 @@ function TableOS() {
                         {formatDateTimeLocal(data.createdAt)}
                       </p>
                     </div>
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
                       {data.status_tiket !== 'monitoring' &&
                         data.status_tiket !== 'request to qc' && (
-                          <div className="relative">
+                          <>
                             <button
-                              onClick={() =>
-                                setOpenButton((prev) => (prev === i ? null : i))
-                              }
-                              className="p-2 bg-blue-600 text-white rounded-lg"
+                              onClick={() => prosesTiket(data, i, lastProses)}
+                              className="whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-blue-700"
                             >
-                              <svg
-                                width="14"
-                                height="14"
-                                fill="currentColor"
-                                viewBox="0 0 20 20"
-                              >
-                                <rect y="3" width="20" height="2" rx="1" />
-                                <rect y="9" width="20" height="2" rx="1" />
-                                <rect y="15" width="20" height="2" rx="1" />
-                              </svg>
+                              PROSES
                             </button>
-                            {openButton === i && (
-                              <div className="absolute right-0  bg-white border border-slate-200 rounded-xl shadow-xl  p-2 min-w-32 flex flex-col gap-1">
-                                {data.status_tiket !== 'monitoring' && (
-                                  <button
-                                    onClick={() => {
-                                      setOpenButton(null);
-                                      if (data.status_tiket === 'open')
-                                        openModal1(i);
-                                      else if (
-                                        data.status_tiket === 'temporary' &&
-                                        lastProses?.cara_perbaikan == null
-                                      )
-                                        openModal1(i);
-                                      else reworkTiket(data.id, i);
-                                    }}
-                                    className="text-xs font-semibold bg-blue-600 text-white px-3 py-1.5 rounded-lg"
-                                  >
-                                    PROSES
-                                  </button>
-                                )}
-                                <button
-                                  onClick={() => {
-                                    setOpenButton(null);
-                                    setShowModal2(true);
-                                  }}
-                                  className="text-xs font-semibold bg-slate-600 text-white px-3 py-1.5 rounded-lg"
-                                >
-                                  JADWALKAN
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                            <button
+                              onClick={() => setShowModal2(true)}
+                              className="whitespace-nowrap rounded-lg bg-slate-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-slate-700"
+                            >
+                              JADWALKAN
+                            </button>
+                          </>
                         )}
                       <button
                         onClick={() => toggleDetail(i)}
