@@ -5,6 +5,10 @@ import formatInteger from '../../../utils/formaterInteger';
 import ModalKosonganSmall from '../../../components/Modals/ModalKosonganSmall';
 import Loading from '../../../components/Loading';
 import ModalKosongan from '../../../components/Modals/Qc/NCR/NCRResponQC';
+import {
+  PaginationLimitBar,
+  useClientPagination,
+} from '../../../components/Tables/Maintenance/Sparepart/sparepartShared';
 
 function Stockmaster() {
   const [stokSparepart, setStokSparepart] = useState<any>(null);
@@ -427,6 +431,8 @@ function Stockmaster() {
       return numA - numB;
     });
 
+  const pg = useClientPagination(filteredData, searchQuery);
+
   return (
     <DefaultLayout>
       <>
@@ -745,14 +751,7 @@ function Stockmaster() {
           </div>
         </div>
 
-        {filteredData
-          ?.slice()
-          .sort((a: any, b: any) => {
-            const numA = parseInt(a.kode.match(/\d+/)?.[0] || '0', 10);
-            const numB = parseInt(b.kode.match(/\d+/)?.[0] || '0', 10);
-            return numA - numB;
-          })
-          .map((data: any, i: number) => {
+        {pg.pageItems.map((data: any, i: number) => {
             return (
               <>
                 <div
@@ -760,7 +759,7 @@ function Stockmaster() {
                     data.stok <= 0 ? 'bg-red-200' : 'bg-white'
                   }`}
                 >
-                  <p className="text-xs w-[2%]">{i + 1}</p>
+                  <p className="text-xs w-[2%]">{pg.offset + i + 1}</p>
                   <div className="grid grid-cols-12 w-[98%] text-center">
                     <p className="text-xs">{data.kode}</p>
                     <p className="text-xs">{data.part_number}</p>
@@ -1047,6 +1046,17 @@ function Stockmaster() {
               </>
             );
           })}
+        <div className="mt-2">
+          <PaginationLimitBar
+            page={pg.page}
+            totalPage={pg.totalPage}
+            totalData={pg.totalData}
+            limit={pg.limit}
+            offset={pg.offset}
+            onPageChange={pg.setPage}
+            onLimitChange={pg.setLimit}
+          />
+        </div>
       </>
     </DefaultLayout>
   );

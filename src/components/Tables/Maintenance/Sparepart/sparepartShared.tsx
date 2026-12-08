@@ -181,3 +181,100 @@ export function PaginationBar({
     </div>
   );
 }
+
+// ─── Pagination client-side (data sudah dimuat semua dari backend) ───────────
+
+export const PAGE_LIMITS = [10, 25, 50, 100];
+
+/**
+ * Potong `items` per halaman. Halaman kembali ke 1 saat `resetKey`
+ * (mis. kata kunci pencarian) atau limit berubah.
+ */
+export function useClientPagination<T>(
+  items: T[] | null | undefined,
+  resetKey?: unknown,
+  initialLimit = 10,
+) {
+  const [page, setPage] = useState(1);
+  const [limit, setLimitState] = useState(initialLimit);
+  const list = items ?? [];
+  const totalData = list.length;
+  const totalPage = Math.max(1, Math.ceil(totalData / limit));
+
+  useEffect(() => setPage(1), [resetKey]);
+  // Jaga halaman tetap valid saat jumlah data berkurang.
+  useEffect(() => {
+    if (page > totalPage) setPage(totalPage);
+  }, [page, totalPage]);
+
+  const offset = (Math.min(page, totalPage) - 1) * limit;
+  const setLimit = (n: number) => {
+    setLimitState(n);
+    setPage(1);
+  };
+
+  return {
+    page: Math.min(page, totalPage),
+    setPage,
+    limit,
+    setLimit,
+    offset,
+    totalPage,
+    totalData,
+    pageItems: list.slice(offset, offset + limit),
+  };
+}
+
+export function PaginationLimitBar({
+  page,
+  totalPage,
+  totalData,
+  limit,
+  offset,
+  onPageChange,
+  onLimitChange,
+}: {
+  page: number;
+  totalPage: number;
+  totalData: number;
+  limit: number;
+  offset: number;
+  onPageChange: (page: number) => void;
+  onLimitChange: (limit: number) => void;
+}) {
+  const from = totalData === 0 ? 0 : offset + 1;
+  const to = Math.min(offset + limit, totalData);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs text-slate-500">Baris per halaman:</span>
+        <div className="flex gap-1">
+          {PAGE_LIMITS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => onLimitChange(n)}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                limit === n
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-slate-500">
+          {fmtAngka(from)}–{fmtAngka(to)} dari {fmtAngka(totalData)} data
+        </span>
+      </div>
+      <Pagination
+        count={totalPage}
+        page={page}
+        color="primary"
+        size="small"
+        onChange={(_, p) => onPageChange(p)}
+      />
+    </div>
+  );
+}

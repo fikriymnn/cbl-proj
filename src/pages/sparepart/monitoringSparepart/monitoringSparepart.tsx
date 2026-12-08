@@ -4,6 +4,10 @@ import axios from 'axios';
 import formatInteger from '../../../utils/formaterInteger';
 import HistoriPergantianSparepart from '../../../components/Tables/Maintenance/Sparepart/HistoriPergantianSparepart';
 import LogKurangUmurSparepart from '../../../components/Tables/Maintenance/Sparepart/LogKurangUmurSparepart';
+import {
+  PaginationLimitBar,
+  useClientPagination,
+} from '../../../components/Tables/Maintenance/Sparepart/sparepartShared';
 import { SisaUmurBadge } from '../../../components/Modals/analisisMtc/SparepartBadges';
 
 type TabKey = 'umur' | 'pergantian' | 'log';
@@ -127,6 +131,8 @@ function MonitoringSparepart() {
         item.mesin.nama_mesin.toLowerCase().includes(searchTerm.toLowerCase()),
     ),
   );
+
+  const pg = useClientPagination(filteredData, searchTerm);
 
   const handleAddSuccess = () => {
     setShowAddModal(false);
@@ -297,7 +303,7 @@ function MonitoringSparepart() {
                     </tr>
                   ) : (
                     <>
-                      {filteredData?.map((data: any, index) => {
+                      {pg.pageItems.map((data: any, index) => {
                         // Calculate if the row should be red (sisa_umur <= 10% of actual_umur)
                         const sisaUmur =
                           parseInt(data.sisa_umur.toString()) || 0;
@@ -317,7 +323,7 @@ function MonitoringSparepart() {
                             }`}
                           >
                             <td className="py-2 px-2 text-xs text-center">
-                              {index + 1}
+                              {pg.offset + index + 1}
                             </td>
                             <td className="py-2 px-2 text-xs font-medium">
                               {data.kode}
@@ -406,6 +412,17 @@ function MonitoringSparepart() {
                   )}
                 </tbody>
               </table>
+              <div className="border-t">
+                <PaginationLimitBar
+                  page={pg.page}
+                  totalPage={pg.totalPage}
+                  totalData={pg.totalData}
+                  limit={pg.limit}
+                  offset={pg.offset}
+                  onPageChange={pg.setPage}
+                  onLimitChange={pg.setLimit}
+                />
+              </div>
             </div>
           </>
         )}
