@@ -138,7 +138,16 @@ const ListOTSPurchase: React.FC = () => {
     });
   };
 
+  // Pengajuan pembelian wajib punya nomor JO.
+  const hasJo = (item: { no_jo?: string | null }) =>
+    !!String(item?.no_jo ?? '').trim() && String(item.no_jo).trim() !== '-';
+  const selectableIds = useMemo(
+    () => data.filter(hasJo).map((d) => d.id),
+    [data],
+  );
+
   const toggleRow = (id: number) => {
+    if (!selectableIds.includes(id)) return;
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -148,14 +157,23 @@ const ListOTSPurchase: React.FC = () => {
   };
 
   const toggleAll = () => {
-    if (selected.size === data.length) {
+    if (selectableIds.length > 0 && selected.size === selectableIds.length) {
       setSelected(new Set());
     } else {
-      setSelected(new Set(data.map((d) => d.id)));
+      setSelected(new Set(selectableIds));
     }
   };
 
-  const submitRequest = async (ids: number[]) => {
+  const submitRequest = async (requestedIds: number[]) => {
+    const ids = requestedIds.filter((id) => selectableIds.includes(id));
+    if (ids.length === 0) {
+      setToast({
+        open: true,
+        message: 'Pengajuan pembelian tidak bisa dibuat: nomor JO belum ada.',
+        severity: 'error',
+      });
+      return;
+    }
     setSubmittingIds((prev) => new Set([...prev, ...ids]));
     const url = `${import.meta.env.VITE_API_LINK}/purchasing/request`;
     const results = await Promise.allSettled(
@@ -343,7 +361,11 @@ const ListOTSPurchase: React.FC = () => {
                 <th className="px-4 py-3 w-10">
                   <input
                     type="checkbox"
-                    checked={data.length > 0 && selected.size === data.length}
+                    checked={
+                      selectableIds.length > 0 &&
+                      selected.size === selectableIds.length
+                    }
+                    disabled={selectableIds.length === 0}
                     onChange={toggleAll}
                     className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                   />
@@ -402,17 +424,22 @@ const ListOTSPurchase: React.FC = () => {
               ) : (
                 data.map((item, index) => {
                   const isSubmitting = submittingIds.has(item.id);
+                  const joAda = hasJo(item);
                   return (
                     <tr
                       key={item.id}
-                      className="hover:bg-slate-50/70 transition-colors"
+                      className={`transition-colors ${
+                        joAda ? 'hover:bg-slate-50/70' : 'bg-slate-50/60'
+                      }`}
                     >
                       <td className="px-4 py-3">
                         <input
                           type="checkbox"
                           checked={selected.has(item.id)}
                           onChange={() => toggleRow(item.id)}
-                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                          disabled={!joAda}
+                          title={joAda ? undefined : 'Nomor JO belum ada'}
+                          className="disabled:cursor-not-allowed disabled:opacity-40 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                         />
                       </td>
                       <td className="px-3 py-3 text-slate-500">
@@ -426,7 +453,16 @@ const ListOTSPurchase: React.FC = () => {
                       <td className="px-3 py-3 text-xs text-slate-600 space-y-0.5">
                         <div>SO: {item.no_so || '-'}</div>
                         <div>IO: {item.no_io || '-'}</div>
-                        <div>JO: {item.no_jo || '-'}</div>
+                        <div>
+                          JO:{' '}
+                          {joAda ? (
+                            item.no_jo
+                          ) : (
+                            <span className="font-semibold text-red-600">
+                              Belum ada
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3 py-3 text-slate-700">
                         {item.customer || '-'}
@@ -446,13 +482,22 @@ const ListOTSPurchase: React.FC = () => {
                         {formatDate(item.tgl_kirim_customer)}
                       </td>
                       <td className="px-3 py-3">
-                        <button
-                          onClick={() => setConfirmTarget(item)}
-                          disabled={isSubmitting}
-                          className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          {isSubmitting ? 'Mengirim...' : 'Ajukan Pembelian'}
-                        </button>
+                        {joAda ? (
+                          <button
+                            onClick={() => setConfirmTarget(item)}
+                            disabled={isSubmitting}
+                            className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            {isSubmitting ? 'Mengirim...' : 'Ajukan Pembelian'}
+                          </button>
+                        ) : (
+                          <span
+                            className="inline-block rounded-lg bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 ring-1 ring-red-100 whitespace-nowrap"
+                            title="Pengajuan pembelian hanya bisa dibuat setelah nomor JO tersedia"
+                          >
+                            JO belum ada
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
