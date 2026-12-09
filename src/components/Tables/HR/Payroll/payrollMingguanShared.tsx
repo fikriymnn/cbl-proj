@@ -1,5 +1,6 @@
 import React from 'react';
-import * as XLSX from 'xlsx';
+// xlsx-js-style = SheetJS + dukungan style sel (warna, bold) saat export
+import * as XLSX from 'xlsx-js-style';
 import formatInteger from '../../../../utils/formaterInteger';
 
 // ─── Tipe pengajuan (lihat frontend-payroll-mingguan-per-tipe.md) ─────────────
@@ -86,6 +87,72 @@ export function rincianSlipHTML(d: any): string {
   return t
     ? `<div style="font-size:8px;color:#64748b;font-weight:normal;">${t}</div>`
     : '';
+}
+
+/**
+ * Urutan item slip: angka fix (tanpa rincian perkalian) di atas, item yang
+ * punya rincian "jumlah × nilai" di bawah. Urutan asli tiap kelompok tetap.
+ */
+export function urutFixDulu<T>(items: T[], punyaRincian: (it: T) => boolean) {
+  return [
+    ...items.filter((it) => !punyaRincian(it)),
+    ...items.filter((it) => punyaRincian(it)),
+  ];
+}
+
+/** Item detail_payroll, angka fix dulu baru yang punya rincian. */
+export const urutItemSlip = (items: any[]) =>
+  urutFixDulu(items, (d) => !!rincianItem(d));
+
+/** Info karyawan bertumpuk (NIK / Nama, Department, Jabatan, Periode) untuk slip. */
+export function infoSlipHTML(rows: [string, string][]): string {
+  return `<table style="width:100%;border-collapse:collapse;font-size:8.5px;">${rows
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:0.5px 5px;width:68px;white-space:nowrap;vertical-align:top;">${k}</td><td style="padding:0.5px 5px 0.5px 0;vertical-align:top;">: ${v}</td></tr>`,
+    )
+    .join('')}</table>`;
+}
+
+/**
+ * Baris tabel detail export, dikelompokkan & diurutkan per divisi. Setiap
+ * divisi ditutup satu baris total (jumlah semua kolom angka kecuali No).
+ */
+export function groupRowsPerDivisi(
+  employees: any[],
+  toRow: (emp: any, no: number) => any[],
+  labelCol = 2,
+): { rows: any[][]; subtotalIdx: number[] } {
+  const divisiOf = (emp: any) => empInfo(emp).divisi || 'Tanpa Divisi';
+  const groups = new Map<string, any[]>();
+  [...employees]
+    .sort(
+      (a, b) =>
+        divisiOf(a).localeCompare(divisiOf(b)) ||
+        empInfo(a).nama.localeCompare(empInfo(b).nama),
+    )
+    .forEach((emp) => {
+      const k = divisiOf(emp);
+      groups.set(k, [...(groups.get(k) ?? []), emp]);
+    });
+
+  const rows: any[][] = [];
+  const subtotalIdx: number[] = [];
+  let no = 0;
+  groups.forEach((list, divisi) => {
+    const grup = list.map((emp) => toRow(emp, ++no));
+    rows.push(...grup);
+    const width = Math.max(...grup.map((r) => r.length));
+    const sub = Array.from({ length: width }, (_, c) => {
+      if (c === 0) return '';
+      if (c === labelCol) return `TOTAL DIVISI ${divisi.toUpperCase()}`;
+      const nums = grup.map((r) => r[c]).filter((v) => typeof v === 'number');
+      return nums.length > 0 ? nums.reduce((a, v) => a + v, 0) : '';
+    });
+    subtotalIdx.push(rows.length);
+    rows.push(sub);
+  });
+  return { rows, subtotalIdx };
 }
 
 // ─── Info karyawan dari payroll_detail ────────────────────────────────────────
@@ -376,6 +443,29 @@ export const STATUS_LABEL: Record<string, string> = {
 };
 
 /** Set format angka ribuan untuk sel numerik di range kolom tertentu. */
+/** Tebalkan & beri warna latar seluruh kolom pada baris tertentu (index 0-based). */
+export function highlightRows(
+  ws: XLSX.WorkSheet,
+  rowIdxs: number[],
+  rgb: string,
+) {
+  const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
+  const border = { style: 'thin', color: { rgb: '94A3B8' } };
+  rowIdxs.forEach((r) => {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      const cell = ws[addr] ?? (ws[addr] = { t: 's', v: '' });
+      cell.s = {
+        ...(cell.s || {}),
+        font: { bold: true },
+        fill: { patternType: 'solid', fgColor: { rgb } },
+        border: { top: border, bottom: border },
+        ...(cell.z ? { numFmt: cell.z } : {}),
+      };
+    }
+  });
+}
+
 export function applyNumberFormat(ws: XLSX.WorkSheet, fromRow: number) {
   const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
   for (let r = fromRow; r <= range.e.r; r++) {
@@ -415,10 +505,7 @@ export function exportPayrollPeriodeExcel(
     ['Tipe', tipePeriodeLabel(periode)],
     ['Status', STATUS_LABEL[periode.status?.toLowerCase()] ?? periode.status],
     ['Tanggal Dibuat', fmtTanggal(periode.tgl_bayar)],
-    [
-      'Yang Menyetujui',
-      periode.payroll_detail?.[0]?.karyawan_hr?.name ?? '-',
-    ],
+    ['Yang Menyetujui', periode.payroll_detail?.[0]?.karyawan_hr?.name ?? '-'],
     [
       'Jumlah Karyawan',
       filterInfo.length > 0
@@ -472,28 +559,31 @@ export function exportPayrollPeriodeExcel(
     'Insentif',
     'Sub Total',
   ];
-  const rows: any[][] = employees.map((emp: any, i: number) => {
-    const info = empInfo(emp);
-    const t = empLabelTotals(emp);
-    return [
-      i + 1,
-      info.nik,
-      info.nama,
-      info.jabatan,
-      info.department,
-      info.divisi,
-      emp.tipe_penggajian ?? '',
-      emp.tipe_karyawan ?? '',
-      ...summary.bayaranLabels.map((l) => t.bayaran[l] ?? 0),
-      t.totalBayaran,
-      ...summary.potonganLabels.map((l) => t.potongan[l] ?? 0),
-      Number(emp.total_potongan || 0),
-      Number(emp.pengurangan_penambahan || 0),
-      emp.note_pengurangan_penambahan ?? '',
-      Number(emp.insentif || 0),
-      Number(emp.sub_total_upah || 0),
-    ];
-  });
+  const { rows, subtotalIdx } = groupRowsPerDivisi(
+    employees,
+    (emp: any, no: number) => {
+      const info = empInfo(emp);
+      const t = empLabelTotals(emp);
+      return [
+        no,
+        info.nik,
+        info.nama,
+        info.jabatan,
+        info.department,
+        info.divisi,
+        emp.tipe_penggajian ?? '',
+        emp.tipe_karyawan ?? '',
+        ...summary.bayaranLabels.map((l) => t.bayaran[l] ?? 0),
+        t.totalBayaran,
+        ...summary.potonganLabels.map((l) => t.potongan[l] ?? 0),
+        Number(emp.total_potongan || 0),
+        Number(emp.pengurangan_penambahan || 0),
+        emp.note_pengurangan_penambahan ?? '',
+        Number(emp.insentif || 0),
+        Number(emp.sub_total_upah || 0),
+      ];
+    },
+  );
   const totalRow = [
     '',
     '',
@@ -536,6 +626,13 @@ export function exportPayrollPeriodeExcel(
     }),
   };
   applyNumberFormat(wsDetail, 3);
+  // Highlight baris total per divisi & total keseluruhan (baris data mulai di row 3)
+  highlightRows(
+    wsDetail,
+    subtotalIdx.map((i) => 3 + i),
+    'DBEAFE',
+  );
+  highlightRows(wsDetail, [3 + rows.length], 'FDE68A');
   XLSX.utils.book_append_sheet(wb, wsDetail, 'Detail Payroll');
 
   // ── Sheet 3: Rincian Item ──

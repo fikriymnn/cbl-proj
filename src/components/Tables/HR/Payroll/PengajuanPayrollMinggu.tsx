@@ -13,7 +13,9 @@ import {
   exportPayrollPeriodeExcel,
   fmtLabel,
   totalPeriode,
+  infoSlipHTML,
   rincianSlipHTML,
+  urutItemSlip,
 } from './payrollMingguanShared';
 
 export const IconExcel = () => (
@@ -258,10 +260,13 @@ const buildSlipGajiHTML = (
     const namaDepartment =
       bio?.department?.nama_department ?? emp.nama_department ?? '';
 
-    const bayaranItems: any[] =
-      emp.detail_payroll?.filter((d: any) => d.tipe === 'bayaran') ?? [];
-    const potonganItems: any[] =
-      emp.detail_payroll?.filter((d: any) => d.tipe === 'potongan') ?? [];
+    // Angka fix di atas, item dengan rincian "jumlah × nilai" di bawah.
+    const bayaranItems: any[] = urutItemSlip(
+      emp.detail_payroll?.filter((d: any) => d.tipe === 'bayaran') ?? [],
+    );
+    const potonganItems: any[] = urutItemSlip(
+      emp.detail_payroll?.filter((d: any) => d.tipe === 'potongan') ?? [],
+    );
 
     const labelMap: Record<string, string> = {
       tunjanganKopi: 'Tunjangan Kopi',
@@ -339,41 +344,18 @@ const buildSlipGajiHTML = (
   <div style="display:flex;align-items:center;gap:5px;">
     <div style="flex:1;text-align:center;line-height:1.4;">
       <div style="font-size:9px;font-weight:bold;letter-spacing:0.2px;">PT. Cahaya Berlian Lestari Offset</div>
+      <div style="font-size:8px;">SLIP GAJI MINGGUAN</div>
     </div>
   </div>
 
-  <!-- INFO KARYAWAN (2 kolom) -->
-  <div style="display:flex;border-bottom:1px solid #bbb;">
-    <!-- kiri -->
-    <div style="width:60%;padding:3px 5px;">
-      <table style="border-collapse:collapse;width:100%;">
-        <tr>
-          <td style="padding:1px 0;white-space:nowrap;font-size:8.5px;color:#444;">NIK / Nama</td>
-          <td style="padding:1px 3px;font-size:8.5px;">:</td>
-          <td style="padding:1px 0;font-size:8.5px;">${nik} - ${name}</td>
-        </tr>
-        <tr>
-          <td style="padding:1px 0;white-space:nowrap;font-size:8.5px;color:#444;">Nama Departement</td>
-          <td style="padding:1px 3px;font-size:8.5px;">:</td>
-          <td style="padding:1px 0;font-size:8.5px;">${namaDepartment}</td>
-        </tr>
-      </table>
-    </div>
-    <!-- kanan -->
-    <div style="width:40%;padding:3px 3px;">
-      <table style="border-collapse:collapse;width:100%;">
-        <tr>
-          <td style="padding:1px 0;white-space:nowrap;font-size:8.5px;color:#444;">Jabatan</td>
-          <td style="padding:1px 3px;font-size:8.5px;">:</td>
-          <td style="padding:1px 0;font-size:8.5px;">${jabatan}</td>
-        </tr>
-        <tr>
-          <td style="padding:1px 0;white-space:nowrap;font-size:8.5px;color:#444;">Periode</td>
-          <td style="padding:1px 3px;font-size:8.5px;">:</td>
-          <td style="padding:1px 0;font-size:8.5px;">${periode}</td>
-        </tr>
-      </table>
-    </div>
+  <!-- INFO KARYAWAN -->
+  <div style="border-bottom:1px solid #bbb;padding:2px 0 3px;">
+    ${infoSlipHTML([
+      ['NIK / Nama', `${nik} - ${name}`],
+      ['Department', namaDepartment],
+      ['Jabatan', jabatan],
+      ['Periode', periode],
+    ])}
   </div>
 
   <!-- HEADER KOLOM -->

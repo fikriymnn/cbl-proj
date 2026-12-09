@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import * as XLSX from 'xlsx-js-style';
 import formatInteger from '../../../../utils/formaterInteger';
 import {
   STATUS_LABEL,
@@ -8,8 +8,11 @@ import {
   empLabelTotals,
   fmtLabel,
   fmtTanggal,
+  groupRowsPerDivisi,
+  highlightRows,
   isoDate,
   rincianItem,
+  urutFixDulu,
 } from '../Payroll/payrollMingguanShared';
 
 // ─── Potongan otomatis dari absensi ───────────────────────────────────────────
@@ -262,33 +265,36 @@ export function exportPayrollBulananExcel(
     'Catatan Pengurangan / Penambahan',
     'Sub Total',
   ];
-  const rows = employees.map((emp: any, i: number) => {
-    const info = empInfo(emp);
-    const t = empLabelTotals(emp);
-    const auto: Record<string, number> = {};
-    getPotonganBreakdown(emp).forEach((c) => {
-      auto[c.key] = c.total;
-    });
-    return [
-      i + 1,
-      info.nik,
-      info.nama,
-      info.jabatan,
-      info.department,
-      info.divisi,
-      emp.tipe_penggajian ?? '',
-      emp.tipe_karyawan ?? '',
-      totalUpah(emp),
-      Number(emp.tmk || 0),
-      ...s.bayaranLabels.map((l) => t.bayaran[l] ?? 0),
-      ...s.autoCols.map((c) => auto[c.key] ?? 0),
-      ...s.potonganLabels.map((l) => t.potongan[l] ?? 0),
-      Number(emp.total_potongan || 0),
-      Number(emp.pengurangan_penambahan || 0),
-      emp.note_pengurangan_penambahan ?? '',
-      Number(emp.sub_total_upah || 0),
-    ];
-  });
+  const { rows, subtotalIdx } = groupRowsPerDivisi(
+    employees,
+    (emp: any, no: number) => {
+      const info = empInfo(emp);
+      const t = empLabelTotals(emp);
+      const auto: Record<string, number> = {};
+      getPotonganBreakdown(emp).forEach((c) => {
+        auto[c.key] = c.total;
+      });
+      return [
+        no,
+        info.nik,
+        info.nama,
+        info.jabatan,
+        info.department,
+        info.divisi,
+        emp.tipe_penggajian ?? '',
+        emp.tipe_karyawan ?? '',
+        totalUpah(emp),
+        Number(emp.tmk || 0),
+        ...s.bayaranLabels.map((l) => t.bayaran[l] ?? 0),
+        ...s.autoCols.map((c) => auto[c.key] ?? 0),
+        ...s.potonganLabels.map((l) => t.potongan[l] ?? 0),
+        Number(emp.total_potongan || 0),
+        Number(emp.pengurangan_penambahan || 0),
+        emp.note_pengurangan_penambahan ?? '',
+        Number(emp.sub_total_upah || 0),
+      ];
+    },
+  );
   const totalRow = [
     '',
     '',
@@ -325,6 +331,13 @@ export function exportPayrollBulananExcel(
     }),
   };
   applyNumberFormat(wsDetail, 3);
+  // Highlight baris total per divisi & total keseluruhan (baris data mulai di row 3)
+  highlightRows(
+    wsDetail,
+    subtotalIdx.map((i) => 3 + i),
+    'DBEAFE',
+  );
+  highlightRows(wsDetail, [3 + rows.length], 'FDE68A');
   XLSX.utils.book_append_sheet(wb, wsDetail, 'Detail Payroll');
 
   // ── Sheet 3: Rincian item ──
@@ -395,32 +408,16 @@ const esc = (v: any) =>
   String(v ?? '').replace(
     /[&<>"']/g,
     (c) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
         c
-      ] as string),
+      ] as string,
   );
 
 const num = (v: any) => formatInteger(Math.round(Number(v || 0)));
 
-/** "2025-05-31" → "202505" (kode periode seperti di slip lama). */
-const kodePeriode = (val: any) => {
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
-
-/** "2025-05-31" → "31/05/2025". */
-const tglSlash = (val: any) => {
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return '';
-  return `${String(d.getDate()).padStart(2, '0')}/${String(
-    d.getMonth() + 1,
-  ).padStart(2, '0')}/${d.getFullYear()}`;
-};
-
 /**
  * Gabungkan item slip dengan tipe, label & nilai satuan yang sama
- * (mis. 5 baris "Potongan Izin 1 × 73.076" → satu baris "5 × 73.076"),
+ * (mis. 10 baris "Uang Lembur 1 × 25.000" → satu baris "10 × 25.000"),
  * supaya slip tetap muat di kartu berukuran tetap.
  */
 function gabungItem(items: any[]) {
@@ -442,32 +439,41 @@ function gabungItem(items: any[]) {
   return [...map.values()];
 }
 
-/** Slip per halaman A4: 3 baris × 2 kolom. */
-const SLIP_PER_HALAMAN = 6;
-/** Di atas jumlah baris ini isi slip dipadatkan (rincian sebaris dengan label). */
-const BATAS_BARIS_NORMAL = 6;
+/** Slip per halaman A4: 4 baris × 2 kolom. */
+const SLIP_PER_HALAMAN = 8;
+/** Di atas jumlah baris ini isi slip dipadatkan (huruf & jarak lebih kecil). */
+const BATAS_BARIS_NORMAL = 5;
 
 export function buildSlipBulananHTML(periode: any, employees: any[]): string {
-  const kode = kodePeriode(periode.periode_sampai);
-  const tglTtd = tglSlash(periode.periode_sampai || new Date());
+  const periodeText = `${fmtTanggal(periode.periode_dari)} - ${fmtTanggal(
+    periode.periode_sampai,
+  )}`;
 
+  // Rincian (mis. "10 × Rp 25.000") di bawah label, sama seperti slip mingguan.
   const line = (label: string, value: any, rincian = '') =>
-    `<tr><td class="lbl">${esc(label)}${
+    `<div class="line"><span class="lbl">${esc(label)}${
       rincian ? `<small>${esc(rincian)}</small>` : ''
-    }</td><td class="sep">:</td><td class="val">${num(value)}</td></tr>`;
+    }</span><span class="val">${num(value)}</span></div>`;
+  // Tinggi kira-kira satu baris: baris dengan rincian ≈ 1,7 baris biasa.
+  const tinggi = (rows: string[]) =>
+    rows.reduce((h, r) => h + (r.includes('<small>') ? 1.7 : 1), 0);
 
   const card = (emp: any) => {
     const info = empInfo(emp);
-    const bagian = [info.department, info.divisi].filter(Boolean).join(' - ');
     const detail = gabungItem(emp.detail_payroll ?? []);
     const penyesuaian = Number(emp.pengurangan_penambahan || 0);
 
-    // Penambahan masuk kolom pendapatan, pengurangan masuk kolom potongan,
-    // supaya JUMLAH kiri - JUMLAH kanan = TOTAL TERIMA GAJI.
-    // Baris pertama selalu "Upah" (= kolom Total Upah di tabel).
-    const pendapatanItems: { label: string; value: number; rincian?: string }[] =
+    type SlipItem = { label: string; value: number; rincian?: string };
+    const adaRincian = (it: SlipItem) => !!it.rincian;
+
+    // Baris pertama selalu "Upah" (= kolom Total Upah di tabel). Angka fix
+    // (Upah, TMK, item tanpa perkalian) di atas, item "jumlah × nilai" di bawah.
+    const pendapatanItems: SlipItem[] = urutFixDulu<SlipItem>(
       [
         { label: 'Upah', value: totalUpah(emp) },
+        ...(Number(emp.tmk || 0) > 0
+          ? [{ label: 'TMK', value: Number(emp.tmk) }]
+          : []),
         ...detail
           .filter((d) => d.tipe === 'bayaran')
           .map((d) => ({
@@ -475,75 +481,63 @@ export function buildSlipBulananHTML(periode: any, employees: any[]): string {
             value: Number(d.total || 0),
             rincian: rincianItem(d),
           })),
-        ...(Number(emp.tmk || 0) > 0
-          ? [{ label: 'TMK', value: Number(emp.tmk) }]
-          : []),
-        ...(penyesuaian > 0
-          ? [{ label: 'Penambahan', value: penyesuaian }]
-          : []),
-      ];
+      ],
+      adaRincian,
+    );
     const pendapatan = pendapatanItems.map((it) =>
       line(it.label, it.value, it.rincian),
     );
-    const potongan = [
-      ...getPotonganBreakdown(emp).map((c) =>
-        line(`${c.label} (${c.count}x)`, c.total),
-      ),
-      ...detail
-        .filter((d) => d.tipe === 'potongan')
-        .map((d) => line(fmtLabel(d.label), d.total, rincianItem(d))),
-      ...(penyesuaian < 0 ? [line('Pengurangan', -penyesuaian)] : []),
-    ];
-    const jumlahPendapatan = pendapatanItems.reduce((s, it) => s + it.value, 0);
-    const jumlahPotongan =
-      Number(emp.total_potongan || 0) + Math.max(-penyesuaian, 0);
-
+    const potongan = urutFixDulu<SlipItem>(
+      [
+        ...detail
+          .filter((d) => d.tipe === 'potongan')
+          .map((d) => ({
+            label: fmtLabel(d.label),
+            value: Number(d.total || 0),
+            rincian: rincianItem(d),
+          })),
+        ...getPotonganBreakdown(emp).map((c) => ({
+          label: c.label,
+          value: c.total,
+          rincian: `${c.count} ×`,
+        })),
+      ],
+      adaRincian,
+    ).map((it) => line(it.label, it.value, it.rincian));
+    const totalPendapatan = pendapatanItems.reduce((s, it) => s + it.value, 0);
+    const kosong = '<div class="line"><span>-</span></div>';
     const padat =
-      Math.max(pendapatan.length, potongan.length) > BATAS_BARIS_NORMAL;
+      Math.max(tinggi(pendapatan), tinggi(potongan)) > BATAS_BARIS_NORMAL;
 
     return `<div class="slip${padat ? ' padat' : ''}">
-      <div class="head">
-        <div class="title">PT. Cahaya Berlian Lestari Offset</div>
-        <table class="info">
-          <tr>
-            <td class="k">NIK / Nama</td><td class="c">:</td>
-            <td>${esc(info.nik)} - ${esc(info.nama)}</td>
-            <td class="k2">Jabatan</td><td class="c">:</td>
-            <td>${esc(info.jabatan)}</td>
-          </tr>
-          <tr>
-            <td class="k">Nama Bagian</td><td class="c">:</td>
-            <td>${esc(bagian)}</td>
-            <td class="k2">Periode</td><td class="c">:</td>
-            <td>${esc(kode)}</td>
-          </tr>
-        </table>
-      </div>
+      <div class="title">PT. Cahaya Berlian Lestari Offset</div>
+      <div class="sub">SLIP GAJI BULANAN</div>
+      <table class="info">
+        <tr><td class="k">NIK / Nama</td><td>: ${esc(info.nik)} - ${esc(
+          info.nama,
+        )}</td></tr>
+        <tr><td class="k">Department</td><td>: ${esc(info.department)}</td></tr>
+        <tr><td class="k">Jabatan</td><td>: ${esc(info.jabatan)}</td></tr>
+        <tr><td class="k">Periode</td><td>: ${esc(periodeText)}</td></tr>
+      </table>
+      <div class="cols head"><div>PENDAPATAN</div><div>POTONGAN</div></div>
       <div class="cols body">
-        <div>
-          <div class="colhead">PENDAPATAN</div>
-          <table class="items">${pendapatan.join('')}</table>
-        </div>
-        <div>
-          <div class="colhead">POTONGAN</div>
-          <table class="items">${potongan.join('')}</table>
-        </div>
+        <div>${pendapatan.join('') || kosong}</div>
+        <div>${potongan.join('') || kosong}</div>
       </div>
-      <div class="cols jumlah">
-        <div><span>JUMLAH</span><span>${num(jumlahPendapatan)}</span></div>
-        <div><span>JUMLAH</span><span>${num(jumlahPotongan)}</span></div>
+      <div class="cols foot">
+        <div>${line('TOTAL PENDAPATAN', totalPendapatan)}</div>
+        <div>${line('TOTAL POTONGAN', emp.total_potongan)}</div>
       </div>
-      <div class="cols bottom">
-        <div class="terima">
-          <span class="u">TOTAL TERIMA<br/>GAJI</span>
-          <span class="net">${num(emp.sub_total_upah)}</span>
-        </div>
-        <div class="ttd">
-          <div>Bandung, ${esc(tglTtd)}</div>
-          <div>( YANG MENERIMA )</div>
-          <div class="nama">( ${'&nbsp;'.repeat(30)} )</div>
-        </div>
-      </div>
+      ${
+        penyesuaian !== 0
+          ? `<div class="adj">${line(
+              'Pengurangan / Penambahan',
+              penyesuaian,
+            )}</div>`
+          : ''
+      }
+      <div class="net">${line('TOTAL DITERIMA', emp.sub_total_upah)}</div>
     </div>`;
   };
 
@@ -552,41 +546,30 @@ export function buildSlipBulananHTML(periode: any, employees: any[]): string {
   <style>
     @page { size: A4 portrait; margin: 10mm 8mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: Tahoma, Verdana, Arial, sans-serif; font-size: 9.5px; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .page { height: 276mm; display: flex; flex-direction: column; gap: 4mm; page-break-after: always; break-after: page; overflow: hidden; }
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 9px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .page { height: 276mm; display: flex; flex-direction: column; gap: 3mm; overflow: hidden; page-break-after: always; break-after: page; }
     .page:last-child { page-break-after: auto; break-after: auto; }
-    .row { display: flex; gap: 2%; height: 89mm; flex: 0 0 89mm; }
+    .row { display: flex; gap: 2%; height: 66.75mm; flex: 0 0 66.75mm; }
     .slip { flex: 0 0 49%; max-width: 49%; height: 100%; display: flex; flex-direction: column; border: 1.5px solid #1a1a1a; overflow: hidden; }
-    .head { border-bottom: 1px solid #bbb; padding: 2px 5px 3px; }
-    .title { text-align: center; font-size: 9px; font-weight: bold; margin-bottom: 1px; }
-    .info { width: 100%; border-collapse: collapse; font-size: 8.5px; }
-    .info td { padding: 1px 0; vertical-align: top; }
-    .info .k { width: 62px; white-space: nowrap; color: #444; }
-    .info .k2 { width: 44px; padding-left: 6px; white-space: nowrap; color: #444; }
-    .info .c { width: 8px; text-align: center; }
-    .cols { display: flex; }
-    .cols > div { flex: 1; min-width: 0; }
+    .title { text-align: center; font-weight: bold; padding-top: 2px; }
+    .sub { text-align: center; font-size: 8px; padding-bottom: 1px; }
+    .info { width: 100%; border-collapse: collapse; border-bottom: 1px solid #bbb; font-size: 8px; table-layout: fixed; }
+    .info td { padding: 0.5px 4px; vertical-align: top; }
+    .info td.k { width: 62px; white-space: nowrap; }
+    .cols { display: flex; flex: 0 0 auto; }
+    .cols > div { flex: 1; min-width: 0; padding: 1px 0; }
     .cols > div:first-child { border-right: 1px solid #bbb; }
+    .head { font-size: 7.5px; font-weight: bold; text-align: center; background: #f8fafc; border-bottom: 1px solid #bbb; }
     .body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
-    .colhead { text-align: center; font-size: 8px; font-weight: bold; text-decoration: underline; letter-spacing: 0.5px; padding: 2px 0; }
-    .items { width: 100%; border-collapse: collapse; }
-    .items td { padding: 1.5px 5px; vertical-align: top; }
-    .items .lbl { width: 55%; }
-    .items .sep { width: 6px; padding: 1.5px 0; }
-    .items .val { text-align: right; white-space: nowrap; }
-    .items small { display: block; font-size: 8px; color: #64748b; }
-    .jumlah { border-top: 1.5px solid #1a1a1a; border-bottom: 1px solid #bbb; font-size: 9px; font-weight: bold; }
-    .jumlah > div { display: flex; justify-content: space-between; padding: 2px 5px; }
-    .bottom { flex: 0 0 auto; }
-    .bottom > div { padding: 3px 5px; height: 15mm; }
-    .head, .jumlah { flex: 0 0 auto; }
-    .padat .items td { padding: 0.5px 5px; font-size: 8.5px; }
-    .padat .items small { display: inline; margin-left: 4px; font-size: 7.5px; }
-    .terima { display: flex; justify-content: space-between; align-items: flex-start; }
-    .u { font-weight: bold; text-decoration: underline; font-size: 9.5px; line-height: 1.5; }
-    .net { font-weight: 900; font-size: 10px; white-space: nowrap; }
-    .ttd { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 8.5px; }
-    .ttd .nama { margin-top: auto; }
+    .foot { border-top: 1.5px solid #1a1a1a; font-weight: bold; }
+    .adj { border-top: 1px solid #ccc; padding: 1px 0; flex: 0 0 auto; }
+    .net { border-top: 1px solid #ccc; background: #f1f5f9; font-weight: bold; padding: 1px 0; flex: 0 0 auto; }
+    .line { display: flex; justify-content: space-between; gap: 6px; padding: 1px 5px; }
+    .line .val { white-space: nowrap; }
+    .line small { display: block; font-size: 7.5px; color: #64748b; font-weight: normal; line-height: 1.15; }
+    .body .line { align-items: center; }
+    .padat .body .line { padding: 0 5px; font-size: 8px; line-height: 1.15; }
+    .padat .body .line small { font-size: 6.5px; }
   </style></head><body>
   ${employees
     .reduce((acc: string[], emp, i) => {
