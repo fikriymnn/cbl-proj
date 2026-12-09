@@ -22,9 +22,9 @@ const ENDPOINT = '/gudangRM/tambahBahanPemakaian';
 type RekapField = 'pcs' | 'druk' | 'lp';
 
 const FIELD_OPTIONS: { value: RekapField; label: string }[] = [
-  { value: 'pcs', label: 'Pcs' },
-  { value: 'druk', label: 'Druk' },
   { value: 'lp', label: 'LP' },
+  { value: 'druk', label: 'Druk' },
+  { value: 'pcs', label: 'Pcs' },
 ];
 
 const TOTAL_KEY: Record<RekapField, string> = {
@@ -344,8 +344,8 @@ function RekapDefectTable({
             <th className="p-2 w-8">#</th>
             <th className="p-2">Kode</th>
             <th className="p-2">Deskripsi</th>
-            <th className="p-2 text-right">Druk</th>
             <th className="p-2 text-right">LP</th>
+            <th className="p-2 text-right">Druk</th>
             <th className="p-2 text-right">Pcs</th>
             <th className="p-2 w-56">% dari {fieldLabel}</th>
           </tr>
@@ -364,8 +364,8 @@ function RekapDefectTable({
                 </span>
               </td>
               <td className="p-2 text-gray-700">{d.deskripsi || '-'}</td>
-              <td className="p-2 text-right">{fmtQty(d.qty_druk)}</td>
               <td className="p-2 text-right">{fmtQty(d.qty_lp)}</td>
+              <td className="p-2 text-right">{fmtQty(d.qty_druk)}</td>
               <td className="p-2 text-right font-semibold text-gray-900">
                 {fmtQty(d.qty_pcs)}
               </td>
@@ -450,8 +450,8 @@ function DetailBulan({
             <th className="p-2">No</th>
             <th className="p-2">No JO</th>
             <th className="p-2">Kertas</th>
-            <th className="p-2 text-right">Druk</th>
             <th className="p-2 text-right">LP</th>
+            <th className="p-2 text-right">Druk</th>
             <th className="p-2 text-right">Pcs</th>
             <th className="p-2">Status</th>
             <th className="p-2">Tgl Request</th>
@@ -471,10 +471,10 @@ function DetailBulan({
               </td>
               <td className="p-2 max-w-[200px]">{r.nama_kertas || '-'}</td>
               <td className="p-2 text-right">
-                {fmtQty(r.qty_tambah_bahan_druk)}
+                {fmtQty(r.qty_tambah_bahan_lp)}
               </td>
               <td className="p-2 text-right">
-                {fmtQty(r.qty_tambah_bahan_lp)}
+                {fmtQty(r.qty_tambah_bahan_druk)}
               </td>
               <td
                 className="p-2 text-right font-semibold"
@@ -866,9 +866,9 @@ function RekapTambahBahan({
               sub={`${months.length} bulan`}
             />
             <StatTile
-              label="Total Druk / LP"
-              value={fmtQty(grand.total_qty_druk)}
-              sub={`LP: ${fmtQty(grand.total_qty_lp)}`}
+              label="Total LP / Druk"
+              value={fmtQty(grand.total_qty_lp)}
+              sub={`Druk: ${fmtQty(grand.total_qty_druk)}`}
             />
             <StatTile
               label="Defect Terbanyak"
@@ -928,9 +928,9 @@ function RekapTambahBahan({
                                 value={fmtQty(m.jumlah_data)}
                               />
                               <TooltipRow
-                                label="Pcs"
-                                value={fmtQty(m.total_qty_pcs)}
-                                bold={field === 'pcs'}
+                                label="LP"
+                                value={fmtQty(m.total_qty_lp)}
+                                bold={field === 'lp'}
                               />
                               <TooltipRow
                                 label="Druk"
@@ -938,9 +938,9 @@ function RekapTambahBahan({
                                 bold={field === 'druk'}
                               />
                               <TooltipRow
-                                label="LP"
-                                value={fmtQty(m.total_qty_lp)}
-                                bold={field === 'lp'}
+                                label="Pcs"
+                                value={fmtQty(m.total_qty_pcs)}
+                                bold={field === 'pcs'}
                               />
                             </>
                           );

@@ -473,8 +473,8 @@ function DetailModal({
     ['Kertas', row.nama_kertas],
     ['Status JO', jo?.status_jo],
     ['PO Qty', fmtQty(jo?.po_qty)],
-    ['Qty Druk JO', fmtQty(jo?.qty_druk)],
     ['Qty LP JO', fmtQty(jo?.qty_lp)],
+    ['Qty Druk JO', fmtQty(jo?.qty_druk)],
   ];
 
   return (
@@ -528,15 +528,15 @@ function DetailModal({
             </h4>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="bg-white rounded-lg border border-sky-200 px-3 py-2">
-                <p className="text-gray-400 mb-0.5">Request Druk</p>
-                <p className="font-bold text-blue-600">
-                  {fmtQty(row.qty_tambah_bahan_druk)}
-                </p>
-              </div>
-              <div className="bg-white rounded-lg border border-sky-200 px-3 py-2">
                 <p className="text-gray-400 mb-0.5">Request LP</p>
                 <p className="font-bold text-blue-600">
                   {fmtQty(row.qty_tambah_bahan_lp)}
+                </p>
+              </div>
+              <div className="bg-white rounded-lg border border-sky-200 px-3 py-2">
+                <p className="text-gray-400 mb-0.5">Request Druk</p>
+                <p className="font-bold text-blue-600">
+                  {fmtQty(row.qty_tambah_bahan_druk)}
                 </p>
               </div>
               {type === 'pemakaian' && (
@@ -742,16 +742,16 @@ function DetailModal({
                           </p>
                         </div>
                         <div>
-                          <p className="text-gray-400 mb-0.5">Qty Druk</p>
+                          <p className="text-gray-400 mb-0.5">Qty LP</p>
                           <p className="font-bold text-red-600">
-                            {fmtQty(d.qty_tambah_bahan_druk)}
+                            {fmtQty(d.qty_tambah_bahan_lp)}
                           </p>
                         </div>
                         <div className="flex items-end justify-between gap-2">
                           <div>
-                            <p className="text-gray-400 mb-0.5">Qty LP</p>
+                            <p className="text-gray-400 mb-0.5">Qty Druk</p>
                             <p className="font-bold text-red-600">
-                              {fmtQty(d.qty_tambah_bahan_lp)}
+                              {fmtQty(d.qty_tambah_bahan_druk)}
                             </p>
                           </div>
                           <span
@@ -1153,8 +1153,8 @@ function TambahBahanPanel({ type }: { type: TabType }) {
                 <th className="p-2 sm:p-3">#</th>
                 <th className="p-2 sm:p-3">Kode</th>
                 <th className="p-2 sm:p-3">Deskripsi</th>
-                <th className="p-2 sm:p-3 text-right">Qty Druk</th>
                 <th className="p-2 sm:p-3 text-right">Qty LP</th>
+                <th className="p-2 sm:p-3 text-right">Qty Druk</th>
                 <th className="p-2 sm:p-3 text-right">
                   {type === 'pemakaian' ? 'Total Pcs' : 'Total Defect'}
                 </th>
@@ -1186,10 +1186,10 @@ function TambahBahanPanel({ type }: { type: TabType }) {
                       {d.deskripsi || '-'}
                     </td>
                     <td className="p-2 sm:p-3 text-xs text-right">
-                      {fmtQty(d.druk)}
+                      {fmtQty(d.lp)}
                     </td>
                     <td className="p-2 sm:p-3 text-xs text-right">
-                      {fmtQty(d.lp)}
+                      {fmtQty(d.druk)}
                     </td>
                     <td className="p-2 sm:p-3 text-xs text-right font-bold text-red-600">
                       {fmtQty(d.total)}
@@ -1331,10 +1331,10 @@ function TambahBahanPanel({ type }: { type: TabType }) {
                       </td>
                       <td className="p-2 sm:p-3 text-xs whitespace-nowrap">
                         <div className="font-semibold text-blue-600">
-                          Druk: {fmtQty(row.qty_tambah_bahan_druk)}
+                          LP: {fmtQty(row.qty_tambah_bahan_lp)}
                         </div>
                         <div className="text-[10px] text-gray-500">
-                          LP: {fmtQty(row.qty_tambah_bahan_lp)}
+                          Druk: {fmtQty(row.qty_tambah_bahan_druk)}
                         </div>
                         {type === 'pemakaian' && (
                           <div
@@ -1352,10 +1352,10 @@ function TambahBahanPanel({ type }: { type: TabType }) {
                       {type === 'persiapan' && (
                         <td className="p-2 sm:p-3 text-xs whitespace-nowrap">
                           <div className="font-semibold text-indigo-600">
-                            Druk: {fmtQty(row.qty_pakai_tambah_bahan_druk)}
+                            LP: {fmtQty(row.qty_pakai_tambah_bahan_lp)}
                           </div>
                           <div className="text-[10px] text-gray-500">
-                            LP: {fmtQty(row.qty_pakai_tambah_bahan_lp)}
+                            Druk: {fmtQty(row.qty_pakai_tambah_bahan_druk)}
                           </div>
                         </td>
                       )}
@@ -1381,8 +1381,8 @@ function TambahBahanPanel({ type }: { type: TabType }) {
                                 </div>
 
                                 <span className="text-[10px] text-red-600 font-semibold whitespace-nowrap">
-                                  D: {fmtQty(d.qty_tambah_bahan_druk)} · LP:{' '}
-                                  {fmtQty(d.qty_tambah_bahan_lp)}
+                                  LP: {fmtQty(d.qty_tambah_bahan_lp)} · D:{' '}
+                                  {fmtQty(d.qty_tambah_bahan_druk)}
                                   {type === 'pemakaian' &&
                                     ` · Pcs: ${fmtPcs(
                                       d.qty_pcs,
